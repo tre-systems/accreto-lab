@@ -145,11 +145,12 @@ export function drawOrbits(canvas, frame, names, selected, radius) {
 export function plot(canvas, frames, fine, index, getter, colour) {
   const { ctx, w, h } = canvasContext(canvas);
   const values = frames.map(getter);
+  fine = fine?.filter((f) => f.time <= frames.at(-1).time);
   const other = fine?.map(getter) ?? [];
   let low = Math.min(...values, ...other),
     high = Math.max(...values, ...other);
   const pad = (high - low) * 0.09 || Math.max(Math.abs(high) * 1e-6, 1e-12);
-  low -= pad;
+  low = canvas.id === 'history' && low >= 0 ? Math.max(0, low - pad) : low - pad;
   high += pad;
   const label = (y) =>
     Math.abs(y) < 0.001 || Math.abs(y) > 1e4
@@ -173,21 +174,89 @@ export function plot(canvas, frames, fine, index, getter, colour) {
     ctx.textAlign = f === 0 ? 'left' : f === 1 ? 'right' : 'center';
     ctx.fillText(Number((f * end).toPrecision(4)) + (f === 1 ? ' yr' : ''), x(f * end), h - 5);
   }
-  function line(data, strokeStyle) {
+  function line(data, samples, strokeStyle) {
     ctx.beginPath();
-    data.forEach((value, i) => ctx.lineTo(x(frames[i].time), y(value)));
+    data.forEach((value, i) => ctx.lineTo(x(samples[i].time), y(value)));
     ctx.strokeStyle = strokeStyle;
     ctx.lineWidth = 1.25;
     ctx.stroke();
   }
-  line(values, colour);
+  line(values, frames, colour);
   if (fine) {
     ctx.setLineDash([4, 4]);
-    line(other, '#f6bb77');
+    line(other, fine, '#f6bb77');
+    ctx.setLineDash([]);
+  }
+  const closest = frames.find((f) => f.closest);
+  if (closest) {
+    ctx.setLineDash([2, 2]);
+    stroke(ctx, [x(closest.time), 8, x(closest.time), bottom], '#acbfda');
     ctx.setLineDash([]);
   }
   const cursor = x(frames[index].time);
   stroke(ctx, [cursor, 8, cursor, bottom], '#f0f6ff77');
   dot(ctx, cursor, y(values[index]), 3, colour);
   return (fraction) => Math.min(1, Math.max(0, (fraction * w - left) / (right - left)));
+}
+
+export function separation(frame, { i, j }) {
+  const a = frame.bodies[i].row,
+    b = frame.bodies[j].row;
+  return Math.hypot(b[1] - a[1], b[2] - a[2], b[3] - a[3]);
+}
+
+// Translating, non-rotating frame. Plot only simulated positions. The two
+// markers use physical radii when supplied, with a cross at each centre.
+export function drawPassage(canvas, run, index, event, radius) {
+  const { ctx, w, h } = canvasContext(canvas);
+  const { i, j } = event;
+  const { frames, state } = run;
+  const scale = Math.min(w - 80, h - 100) / (2 * radius);
+  grid(ctx, w, h, scale);
+  const position = (frame) => {
+    const a = frame.bodies[i].row,
+      b = frame.bodies[j].row;
+    return [w / 2 + scale * (b[1] - a[1]), h / 2 - scale * (b[2] - a[2])];
+  };
+  const c = i === 0 ? '#ffce71' : color(i);
+  const d = color(j);
+  const boundary = Math.max(run.settings.stopAU, (state.radii?.[i] ?? 0) + (state.radii?.[j] ?? 0));
+  if (boundary) {
+    ctx.beginPath();
+    ctx.arc(w / 2, h / 2, boundary * scale, 0, TAU);
+    ctx.strokeStyle = '#f2bf82';
+    ctx.setLineDash([4, 4]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  for (const f of frames) {
+    if (separation(f, event) > radius * 2.5) continue;
+    const [x, y] = position(f);
+    dot(ctx, x, y, 1.8, d + 'a6');
+  }
+  const [u, v] = position(frames[index]);
+  const length = Math.hypot(u - w / 2, v - h / 2);
+  if (length > 0) stroke(ctx, [w / 2, h / 2, u, v], '#d6e6ff77');
+  for (const [x, y, id, colour] of [
+    [w / 2, h / 2, i, c],
+    [u, v, j, d],
+  ]) {
+    const r = (state.radii?.[id] ?? 0) * scale;
+    if (r > 0) {
+      dot(ctx, x, y, r, colour + '3a');
+      ctx.strokeStyle = colour;
+      ctx.stroke();
+    }
+    stroke(ctx, [x - 4, y, x + 4, y], colour, 1.6);
+    stroke(ctx, [x, y - 4, x, y + 4], colour, 1.6);
+    ctx.font = 'bold 12px system-ui';
+    ctx.fillStyle = colour;
+    ctx.textAlign = 'center';
+    ctx.fillText(state.names[id], x, y - Math.max(12, r + 7), 105);
+  }
+  ctx.fillStyle = '#b9cee2';
+  ctx.font = mono;
+  ctx.textAlign = 'center';
+  ctx.fillText('3D distance  ' + separation(frames[index], event).toPrecision(6) + ' AU', w / 2, h - 16);
+  return { hits: [], w, h, scale };
 }

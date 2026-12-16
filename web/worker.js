@@ -1,11 +1,11 @@
-import init, { System } from './lab.js';
-import { integrate } from './model.js';
-
+import init, { System, Adaptive } from './lab.js';
+import { simulate } from './model.js';
 self.onmessage = async ({ data: { state, settings, factor } }) => {
   try {
     await init();
-    const frames = integrate(System, state, settings, factor, (progress) => postMessage({ progress }));
-    postMessage({ frames });
+    postMessage(
+      simulate({ System, Adaptive }, state, settings, factor, (progress) => postMessage({ progress })),
+    );
   } catch (error) {
     postMessage({ error: String(error) });
   }

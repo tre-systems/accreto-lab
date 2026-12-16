@@ -4,6 +4,10 @@ use glam::DVec3;
 use std::f64::consts::TAU;
 use wasm_bindgen::prelude::*;
 
+mod adaptive;
+mod disk;
+mod migration;
+
 const G: f64 = TAU * TAU;
 
 #[derive(Clone, Copy, Debug)]
@@ -113,19 +117,23 @@ impl System {
     }
 
     fn forces(&mut self, h: f64) -> Result<(), String> {
-        self.acceleration.fill(DVec3::ZERO);
-        for (j, q) in self.bodies.iter().enumerate() {
-            for (i, p) in self.bodies[..j].iter().enumerate() {
-                let d = q.r - p.r;
-                let d2 = d.length_squared();
-                check_pair(p, q, i, j, h, d2)?;
-                let f = d * (G / (d2 * d2.sqrt()));
-                self.acceleration[i] += f * q.m;
-                self.acceleration[j] -= f * p.m;
-            }
-        }
-        Ok(())
+        gravity(&self.bodies, &mut self.acceleration, h)
     }
+}
+
+fn gravity(bodies: &[Body], acceleration: &mut [DVec3], h: f64) -> Result<(), String> {
+    acceleration.fill(DVec3::ZERO);
+    for (j, q) in bodies.iter().enumerate() {
+        for (i, p) in bodies[..j].iter().enumerate() {
+            let d = q.r - p.r;
+            let d2 = d.length_squared();
+            check_pair(p, q, i, j, h, d2)?;
+            let f = d * (G / (d2 * d2.sqrt()));
+            acceleration[i] += f * q.m;
+            acceleration[j] -= f * p.m;
+        }
+    }
+    Ok(())
 }
 
 // Refuse a poorly resolved crossing or free fall. This is not contact detection.

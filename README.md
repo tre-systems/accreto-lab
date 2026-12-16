@@ -2,9 +2,9 @@
 
 [Open Accreto Lab](https://accreto-lab.tre.systems) · [Research review](docs/research.md) · [Validation](#validation)
 
-Accreto Lab runs short, reproducible experiments in planetary dynamics. A researcher can change a system, integrate it twice, inspect the differences and export the results entirely in a browser. The application keeps files and calculations on the device. It needs no account or installation.
+Accreto Lab runs reproducible experiments in planetary dynamics. A researcher can change a system, integrate it twice, inspect the differences and export the results entirely in a browser. The application keeps files and calculations on the device. It needs no account or installation.
 
-**Scientific scope.** Lab models isolated Newtonian point masses. It can test whether a particular trajectory is resolved over a specified interval. It cannot certify long-term stability, infer habitability or simulate formation, migration or collisions.
+**Scientific scope.** Lab integrates Newtonian gravity with an optional Type II force on the first planet. It can follow close approaches up to first contact and test resolution over a specified interval. It cannot certify long-term stability, determine collision outcomes or predict habitability.
 
 ## Run a comparison
 
@@ -16,18 +16,31 @@ Accreto Lab runs short, reproducible experiments in planetary dynamics. A resear
 
 **Kepler control** tests an isolated two-body orbit. **Near 3:2** sets a period ratio close to commensurability. Resonant capture requires additional evidence, such as libration of a resonant angle.
 
+### Inspect an encounter
+
+Select **Close flyby**, then **Inspect approach**. The map centres on body A, plots B’s saved XY offsets and draws both radii to scale. Read the 3D separation beneath the plot. Projected discs can overlap even when the bodies miss. Use **First contact** to compare the outcome for a slightly different initial semi-major axis. A contact ends the calculation. Save the series to retain the terminal velocities.
+
+**Accuracy & stopping** sets a local tolerance and a minimum centre separation for every pair. A 0.001 AU limit stops the flyby before the minimum. Set it to zero to use the physical radii alone. Compare the stopping pairs, times and distances across resolutions before interpreting a close pass.
+
+### Test the Fogg–Nelson force
+
+Select **Type II · isolated giant** to integrate 20,000 yr from 5 AU. Untick the Type II force and rerun to measure drift under gravity alone. Enable the force and choose **Run to 0.1 AU** for the full isolated passage. **Giant and embryo** tests the same force with an inclined giant and one perturber. **Initial disk · Table 1** generates a separate seeded sample for inspection and CSV export. The [research notes](docs/research.md#foggnelson-2005-controls) specify the force, disk sampling and limits of the comparison with the paper.
+
 ## Model and clocks
 
 - The units are AU, solar masses and years with G = 4π². A year is the Kepler period for a massless body at 1 AU around one solar mass. Synthetic inputs use 1 M⊕ = 3.0034896 × 10⁻⁶ M☉.
-- Initial elements are astrocentric. Lab rotates the orbital-plane vectors through the argument of periapsis, inclination and longitude of the ascending node. The phase is **true anomaly**, in degrees. The star and planets move about the barycentre. Plotted ellipses are osculating two-body orbits projected onto XY. Body symbols exaggerate radii.
-- [Rust](src/lib.rs) sums every pair without softening. A fourth-order [Yoshida composition](https://doi.org/10.1016/0375-9601%2890%2990092-3) uses three kick–drift–kick steps with coefficients w, 1 − 2w and w, where w = 1 / (2 − 2^(1/3)). Independent workers run the same f64 WebAssembly module at h and h/2.
-- For duration T, requested resolution R and shortest initial period P, the step count is ceil(TR/P) and h = T / count. At most 1,801 samples include both endpoints. The final output interval can be shorter than the others. Plots use actual sample times. Long runs can alias orbital motion even when the integration resolves it.
-- A pair triggers a stop if 4|h| reaches either its separation divided by relative speed or √(r³/G(m₁+m₂)) in a force evaluation. This heuristic can miss encounters. The solver has no physical radii, adaptive stepping, merger rule or escape classification. Choose an encounter solver for scattering. The browser accepts 1–64 initially bound planets and caps base steps times unique pairs at 200 million.
-- The peak energy and angular momentum errors are maxima over saved base samples, using |E − E₀|/|E₀| and ‖L − L₀‖/‖L₀‖. The plotted energy difference retains its sign. The resolution comparison takes the maximum Euclidean separation across planets and common sample times in the host frame.
+- Initial elements are astrocentric. Lab rotates the orbital-plane vectors through the argument of periapsis, inclination and longitude of the ascending node. The phase is **true anomaly**, in degrees. The integration frame is inertial and initially barycentric. The system view shows osculating two-body orbits projected onto XY with enlarged markers.
+- [Rust](src/lib.rs) sums every gravitational pair in f64 without softening. For duration T, resolution R and shortest initial period P, the nominal number of steps is N = ceil(TR/P), with h = T/N. The browser accepts 1–64 initially bound planets. N times the number of pairs is limited to 200 million for fixed steps and 10 million for adaptive steps.
+- **Fixed** uses a fourth-order [Yoshida composition](https://doi.org/10.1016/0375-9601%2890%2990092-3) of three kick–drift–kick steps with coefficients w, 1 − 2w and w, where w = 1 / (2 − 2^(1/3)). It ignores radii and rejects a step if 4|h| reaches either the pair crossing time r/|Δv| or √(r³/G(m₁+m₂)) in a force evaluation. This heuristic can miss encounters.
+- **[Adaptive](src/adaptive.rs)** uses whole-system Bulirsch–Stoer extrapolation. It caps the step at h and 0.15 times the shortest of those pair timescales. The modified midpoint sequence uses 2, 4, …, 16 substeps with endpoint averaging and extrapolation in 1/n². From n = 8, successive diagonal estimates for each position and velocity vector q must differ by at most ε(10⁻³ + ‖q‖) in model units. Failure halves the trial interval. Each worker allows five million accepted steps. This local estimate gives no global error bound. The method is non-symplectic.
+- The adaptive solver checks all pairs including the host at each accepted step. A negative to nonnegative change in r·Δv brackets a minimum. Lab bisects and reintegrates from the left endpoint to locate the minimum and any earlier inward crossing of max(Rᵢ + Rⱼ, stop distance). Bisection stops at a bracket width of 10⁻¹⁴ yr, clock precision or 48 iterations. The earliest stop wins. The reported minimum includes endpoints and excludes all later motion. Multiple extrema in one step and near tangencies can escape detection. Lab has no regularisation, merger or escape prescription.
+- Independent workers compare h and h/2. For adaptive runs these are caps and the second worker also divides ε by ten. Lab compares host-relative planet positions only at identical sample times. The **Numerical checks** panel also compares each run at its own stop or closest approach. The JSON field `summary.eventDifference` holds absolute differences in time, separation and relative speed when the event type and pair agree. It cannot identify whether two minima belong to the same orbital passage.
+- The regular grid includes at most 1,801 samples. Short adaptive runs retain additional internal steps. Lab includes the closest and stopping states, which can differ in time between runs. Sparse playback can alias motion even when integration resolves it.
+- Peak energy and angular momentum residuals are maxima over saved base samples of |E − E₀ − W|/|E₀| and ‖L − L₀ − J‖/‖L₀‖. The plotted energy residual retains its sign. External work W and angular impulse J vanish for gravity alone.
 
 ### Accreto cutoffs
 
-Import one cutoff or choose a record from the [Accreto stability archive](https://accreto.tre.systems/data/stability-states.json). Lab rotates (x, y, z) to (x, −z, y) for positions and velocities, uses the supplied mass conversion, keeps particles ≥ 0.12 M⊕ and recentres the retained system. Omitted masses cease to exert gravity. Lab ignores radii, residual gas, drag, atmospheric evolution and growth.
+Import one cutoff or choose a record from the [Accreto stability archive](https://accreto.tre.systems/data/stability-states.json). Lab rotates (x, y, z) to (x, −z, y) for positions and velocities, uses the supplied mass conversion, keeps particles ≥ 0.12 M⊕ and recentres the retained system. Omitted masses cease to exert gravity. The adaptive solver uses supplied radii in AU, defaulting to zero where absent. The cutoff model excludes residual gas, drag, atmospheric evolution and growth.
 
 The [bundled cutoff](web/cutoff.json) is the first record's cutoff from Accreto's [stability data](https://github.com/tre-systems/accreto/blob/main/static/data/stability-states.json), under the [supplied MIT notice](web/cutoff-LICENSE.txt). At seed 183000265 the accelerated formation clock reads 4.5917 Myr while the model has integrated 64.532 orbital years. Lab retains 15 planets and excludes 125 smaller bodies. **Lab time starts at zero at this cutoff.** Integrating two more years cannot reconstruct the missing orbital history. See [Accreto's independent tests](https://accreto.tre.systems/stability).
 
@@ -43,11 +56,11 @@ The second term accounts for the acceleration of the host. Colours span 10⁻⁶
 
 ## Files and reproducibility
 
-Lab JSON uses the schema `accreto-lab/v1`. Each row in `state.rows` is [mass, x, y, z, vx, vy, vz] in barycentric units. The host is first. The file includes names, source metadata, revision, step settings and the parent run summary. The initial Cartesian rows are authoritative on import.
+Lab JSON uses the schema `accreto-lab/v1`. Each row in `state.rows` is [mass, x, y, z, vx, vy, vz] in the integration frame. The host is first. `state.radii` gives one radius in AU per body. The file includes names, source metadata, revision, step settings and the parent run summary. The initial Cartesian rows are authoritative on import.
 
 A checkpoint replaces these rows with the base solution at the cursor and records the Lab epoch. Reopening it starts a new run with a fresh conservation baseline and a step computed from the new initial periods. For exact replay of the original step sequence, reopen the original experiment with the same build. Floating point differences can accumulate across platforms.
 
-The series CSV contains both resolutions at matched times, barycentric vectors, astrocentric elements and total conserved quantities in the model units. The grid CSV gives pixel-centre coordinates, epoch, field ratio and backend. Save the checkpoint at that epoch alongside the grid.
+The series CSV contains both resolutions, inertial vectors, astrocentric elements, force settings, energy, angular momentum and external contributions. For adaptive output, `dt_yr` stays blank, `step` identifies the enclosing accepted step and `step_cap_yr` gives the maximum requested step. Join runs by `run_yr` for common samples. Use `closest` and `stop` to find the events in each series. The grid CSV gives pixel-centre coordinates, epoch, field ratio and backend. Save the checkpoint at that epoch alongside the grid.
 
 ## Validation
 
@@ -59,6 +72,26 @@ The series CSV contains both resolutions at matched times, barycentric vectors, 
 | Accreto 183000265 | 2 yr | 8.514 × 10⁻⁶ | 5.321 × 10⁻⁷ | 16.00 |
 
 CI requires the finer error below 8 × 10⁻⁶ AU and a ratio between 14 and 18 on each fixture. The results constrain these short, smooth trajectories only. The browser's h versus h/2 figure uses more samples and a different comparator. IAS15 runs in the test suite.
+
+### Adaptive encounters
+
+[Seven cases](tests/encounters.py) test the release WebAssembly against [REBOUND IAS15](https://rebound.hanno-rein.de/integrators/ias15/) at ε = 10⁻¹¹. IAS15 brackets events from its own steps and refines the event time independently. The cases cover a flyby, first contact, inclined and retrograde passes, a stellar periapsis at e = 0.98 and two thresholds bracketing a grazing encounter. Both resolutions agree with IAS15 on all seven outcomes. The following are maximum absolute differences for these fixtures, with 128 requested steps per shortest orbit and its refinement.
+
+| Quantity | Measured maximum | CI limit |
+| --- | ---: | ---: |
+| Event time (yr) | 7.75 × 10⁻¹³ | 10⁻¹⁰ |
+| Event separation (AU) | 9.69 × 10⁻¹⁵ | 10⁻¹⁰ |
+| Relative speed (AU/yr) | 4.63 × 10⁻¹¹ | 10⁻⁶ |
+| Inertial position at saved times (AU) | 5.35 × 10⁻¹¹ | 10⁻⁸ |
+| Inertial velocity at saved times (AU/yr) | 3.80 × 10⁻¹⁰ | 10⁻⁶ |
+
+These differences measure agreement for selected initial conditions. They cannot establish accuracy for arbitrary scattering geometries or after chaotic divergence.
+
+### Migration controls
+
+[The 1,000 yr IAS15 comparisons](tests/migration.py) implement the velocity-dependent force separately in Python. The largest sampled position differences are 1.37 × 10⁻¹⁰ AU for the isolated giant and 1.46 × 10⁻⁹ AU for the tilted giant and embryo. CI checks positions to 10⁻⁷ AU, the giant’s semi-major axis to 10⁻⁹ AU and normalized external work and torque integrals to 10⁻⁹.
+
+[The full isolated passage](tests/adaptive.test.mjs) checks the circular orbit-averaged prediction a(t) = 5(1 − 1.5t/237000)^(2/3) AU. Both runs reach 0.1 AU at about 157,553.109 yr. CI requires the time within 0.001 yr, sampled semi-major axes within 10⁻⁷ AU and energy and angular momentum residuals below 10⁻⁷ and 10⁻⁸ respectively. This check tests secular evolution only. It cannot validate orbital phase, capture or the fate of disk material.
 
 ## Development
 
@@ -73,6 +106,6 @@ npm test
 npm run serve
 ```
 
-Open [localhost](http://127.0.0.1:8789/). In another terminal, run `uv run tests/firefox.py --gpu` with a WebGPU-capable Firefox. The test compares exported grid cells with an independent Python sum and checks editing, playback, downloads, restarts and layout. Use `--headless` instead to allow CPU fallback.
+Open [localhost](http://127.0.0.1:8789/). In another terminal, run `uv run tests/firefox.py --gpu` with a WebGPU-capable Firefox. The test compares exported grid cells with an independent Python sum and checks editing, playback, encounter stops, disk generation, downloads, restarts and layout. Use `--headless` to allow CPU fallback and add `--long` to exercise the full isolated migration in Firefox.
 
 Cloudflare Workers serves the static `dist/` directory on the custom domain in [wrangler.jsonc](wrangler.jsonc). A clean build embeds the current Git revision. After an authorised deployment, run `uv run tests/firefox.py https://accreto-lab.tre.systems/ --gpu`.

@@ -31,6 +31,16 @@
         <div id="status" role="status">Preparing simulation…</div>
       </div>
       <p id="notice" role="alert" hidden></p>
+      <section id="result" hidden aria-label="Experiment outcome">
+        <div>
+          <strong id="outcome"></strong>
+          <p id="interpret"></p>
+        </div>
+        <div class="resultActions">
+          <button id="disk" hidden>Initial disk · Table 1</button
+          ><button id="inspect">Inspect approach</button>
+        </div>
+      </section>
       <div class="layout">
         <aside class="panel setup">
           <h2><i data-icon="settings"></i>Experiment</h2>
@@ -38,10 +48,20 @@
             <fieldset id="config">
               <label for="preset">Initial conditions</label>
               <select id="preset">
-                <option value="warm">Warm Jupiter</option>
-                <option value="resonance">Near 3:2</option>
-                <option value="kepler">Kepler control</option>
-                <option value="accreto">Accreto 183000265</option>
+                <optgroup label="Gravity">
+                  <option value="warm">Warm Jupiter</option>
+                  <option value="resonance">Near 3:2</option>
+                  <option value="kepler">Kepler control</option>
+                  <option value="accreto">Accreto 183000265</option>
+                </optgroup>
+                <optgroup label="Close encounters">
+                  <option value="flyby">Close flyby</option>
+                  <option value="contact">First contact</option>
+                </optgroup>
+                <optgroup label="Fogg–Nelson (2005)">
+                  <option value="migration">Type II · isolated giant</option>
+                  <option value="embryo">Giant and embryo</option>
+                </optgroup>
                 <option value="custom" hidden>Custom state</option>
               </select>
               <div id="provenance" hidden></div>
@@ -61,18 +81,58 @@
               </div>
               <button type="button" id="edit"><i data-icon="edit"></i>Edit bodies</button>
               <hr />
-              <div class="method"><strong>Integration</strong><span>Yoshida 4</span></div>
-              <label for="years">Duration</label>
-              <div class="unit">
-                <input type="number" min="0.000000001" step="any" id="years" value="24" required /><span
-                  >yr</span
+              <label for="solver">Integrator</label>
+              <select id="solver">
+                <option value="fixed">Yoshida 4 · fixed</option>
+                <option value="adaptive">Bulirsch–Stoer · adaptive</option>
+              </select>
+              <p id="solverHint" class="hint"></p>
+              <div id="migrationOptions" hidden>
+                <label class="check"
+                  ><input type="checkbox" id="drive" /><span id="forceName"
+                    >Type II migration</span
+                  ></label
                 >
+                <button type="button" id="fullPath">Run to 0.1 AU</button>
               </div>
-              <label for="resolution">Steps per shortest initial orbit</label>
-              <input type="number" min="32" max="100000" step="1" id="resolution" value="256" required />
+              <div class="timing">
+                <div>
+                  <label for="years">Duration (yr)</label>
+                  <input type="number" min="0.000000001" step="any" id="years" value="24" required />
+                </div>
+                <div>
+                  <label for="resolution" id="resLabel">Steps / orbit</label>
+                  <input
+                    type="number"
+                    min="32"
+                    max="100000"
+                    step="1"
+                    id="resolution"
+                    value="256"
+                    required
+                  />
+                </div>
+              </div>
+              <details id="accuracy" hidden>
+                <summary>Accuracy &amp; stopping</summary>
+                <label for="tolerance">Local tolerance</label>
+                <select id="tolerance">
+                  <option value="1e-9">10⁻⁹</option>
+                  <option value="1e-11" selected>10⁻¹¹</option>
+                  <option value="1e-12">10⁻¹²</option>
+                </select>
+                <label for="stopAU">Stop at separation (AU)</label>
+                <input type="number" id="stopAU" value="0" step="any" min="0" required />
+                <p class="hint">
+                  Applies to every pair. Zero uses only the radii specified in the initial conditions.
+                </p>
+              </details>
               <label class="check"
-                ><input id="refine" type="checkbox" checked />Compare at half timestep</label
+                ><input id="refine" type="checkbox" checked /><span id="compareText"
+                  >Compare at half timestep</span
+                ></label
               >
+              <p id="pending" hidden>Settings changed. Run to update the plots.</p>
               <button class="primary" id="run"><i data-icon="run"></i>Run experiment</button>
             </fieldset>
             <button type="button" id="cancel" hidden>Cancel run</button>
@@ -80,8 +140,11 @@
         </aside>
         <article class="panel view">
           <div class="viewbar">
-            <h2><i data-icon="orbit"></i>Orbital plane</h2>
-            <label class="check"><input type="checkbox" id="field" checked />Perturbation field</label>
+            <h2><i data-icon="orbit"></i><span id="mapTitle">Orbital plane</span></h2>
+            <button id="return" hidden>System view</button>
+            <label class="check" id="fieldLabel"
+              ><input type="checkbox" id="field" checked />Perturbation field</label
+            >
           </div>
           <div class="map" id="map">
             <canvas id="heat" aria-hidden="true"></canvas>
@@ -104,6 +167,10 @@
             <div id="engine"></div>
           </div>
           <div class="playback">
+            <p id="pairHint" class="hint" hidden>
+              XY offsets from the first body. Dots mark calculated positions. The dashed circle marks the
+              3D stop distance projected as a reference.
+            </p>
             <p id="sampling" hidden></p>
             <div><span>Playback</span><output id="clock"></output></div>
             <div>
@@ -113,11 +180,16 @@
               <button id="play" aria-label="Play"><i data-icon="play"></i></button>
               <input id="scrub" type="range" value="0" min="0" max="0" aria-label="Playback time" />
               <select id="speed" aria-label="Playback speed">
+                <option value="0.0001">0.0001 yr/s</option>
+                <option value="0.01">0.01 yr/s</option>
                 <option value="0.0625">0.0625 yr/s</option>
                 <option value="0.25">0.25 yr/s</option>
                 <option value="1" selected>1 yr/s</option>
                 <option value="4">4 yr/s</option>
                 <option value="16">16 yr/s</option>
+                <option value="100">100 yr/s</option>
+                <option value="1000">1k yr/s</option>
+                <option value="10000">10k yr/s</option>
               </select>
             </div>
           </div>
@@ -139,15 +211,21 @@
                 <option value="e">Eccentricity</option>
                 <option value="a">Semi-major axis (AU)</option>
                 <option value="i">Inclination (°)</option>
+                <option id="pairOption" value="pair" hidden>Pair separation (AU)</option>
               </select>
             </div>
             <canvas id="history" aria-label="Selected orbital element over integrated time"></canvas>
-            <div class="plotTitle">Relative energy error <span>ΔE / |E₀|</span></div>
+            <div class="plotTitle" id="energyLabel">Relative energy error <span>ΔE / |E₀|</span></div>
             <canvas id="energy" aria-label="Signed relative energy error over integrated time"></canvas>
             <div class="legend"><span>Base step</span><span id="fineLegend">Half step</span></div>
             <hr />
             <strong>Run summary</strong>
             <dl id="metrics"></dl>
+            <details id="report" hidden>
+              <summary>Numerical checks</summary>
+              <dl id="details"></dl>
+              <p class="hint" id="comparison"></p>
+            </details>
           </div>
         </aside>
       </div>
@@ -157,6 +235,69 @@
       </footer>
     </main>
 
+    <dialog id="diskPreview">
+      <div class="between">
+        <h2>Initial solids disk</h2>
+        <button class="close" aria-label="Close">×</button>
+      </div>
+      <p>
+        <a href="https://arxiv.org/pdf/astro-ph/0507180#page=5">Fogg &amp; Nelson (2005), Table 1</a>
+        specifies a disk before the giant arrives. The seed draws new orbital elements from those
+        distributions. The paper evolves this disk before introducing the giant.
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>Zone (AU)</th>
+            <th>Protoplanets</th>
+            <th>Super-planetesimals</th>
+            <th>Mass (M⊕)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>0.4–2.7</td>
+            <td>66</td>
+            <td>3,336</td>
+            <td>9.99</td>
+          </tr>
+          <tr>
+            <td>2.7–4.0</td>
+            <td>9</td>
+            <td>1,392</td>
+            <td>14.82</td>
+          </tr>
+        </tbody>
+      </table>
+      <p class="discrepancy">
+        The two zones give 4,728 super-planetesimals. Table 1 prints 4,278 in total. Lab uses the zone
+        counts because their masses add up to 24.81 M⊕ including 75 protoplanets.
+      </p>
+      <p>
+        Each dot gives one initial orbit. Larger markers show protoplanets. The snow line divides the
+        rocky and icy zones.
+      </p>
+      <canvas
+        id="diskPlot"
+        width="1040"
+        height="430"
+        aria-label="Initial eccentricity against semi-major axis for 4,803 bodies"
+      ></canvas>
+      <label for="seed">Random seed · PCG32</label>
+      <div class="between">
+        <input type="number" id="seed" step="1" min="0" max="4294967295" value="2005" required /><button
+          id="redraw"
+        >
+          Generate
+        </button>
+      </div>
+      <p id="diskStats" aria-live="polite"></p>
+      <button class="primary" id="saveDisk">Export initial disk · CSV</button>
+      <p>
+        Export only. This disk exceeds Lab’s integration limit. It has no effect on the migration
+        controls. CSV phases use mean anomaly in degrees.
+      </p>
+    </dialog>
     <dialog id="bodyEditor">
       <form id="editForm">
         <div class="between">
@@ -166,6 +307,9 @@
         <p>Astrocentric elements at t = 0. Angles are in degrees. The reference plane is XY.</p>
         <label for="star">Host mass (M☉)</label
         ><input id="star" type="number" min="0.000001" max="1000" step="any" required />
+        <label for="hostRadius">Host radius (AU)</label
+        ><input id="hostRadius" type="number" min="0" step="any" required />
+        <p>Radii apply only in adaptive mode. Zero means a point mass. First contact stops the run.</p>
         <div class="wide">
           <table>
             <thead>
@@ -178,6 +322,7 @@
                 <th>Node Ω</th>
                 <th>Periapsis ω</th>
                 <th>True ν</th>
+                <th>Radius (AU)</th>
                 <th></th>
               </tr>
             </thead>
@@ -214,29 +359,60 @@
         <button class="close" aria-label="Close">×</button>
       </div>
       <p>
-        Lab integrates isolated point masses with Newtonian gravity. The warm Jupiter is an illustrative
-        system inspired by <a href="https://arxiv.org/abs/0902.0052">Fogg &amp; Nelson</a>. It does not
-        reproduce a migration calculation. Only the Accreto example uses an imported formation state.
+        Lab integrates Newtonian gravity with an optional external torque on the first planet. The warm
+        Jupiter is an illustrative system inspired by
+        <a href="https://arxiv.org/abs/0902.0052">Fogg &amp; Nelson</a>. It does not reproduce a
+        migration calculation. Only the Accreto example uses an imported formation state.
       </p>
       <h3>Time and coordinates</h3>
       <p>
-        One year is the period of a massless particle at 1 AU around 1 M☉ (G = 4π²). Lab integrates in
-        the barycentric frame. Orbits show instantaneous astrocentric Kepler ellipses projected onto XY.
-        Markers are enlarged. Click a body or a chart to inspect it. Playback advances through recorded
-        samples, which can alias rapid orbits.
+        One year is the period of a massless particle at 1 AU around 1 M☉ (G = 4π²). Lab starts in an
+        inertial frame centred on the barycentre. Orbits show instantaneous astrocentric Kepler ellipses
+        projected onto XY. Markers are enlarged. Click a body or a chart to inspect it. Playback advances
+        through recorded samples, which can alias rapid orbits.
       </p>
       <h3>Accuracy</h3>
       <p>
-        A fixed-step fourth-order Yoshida composition runs in double precision. The duration is divided
-        into whole steps using the shortest initial period. A second worker can repeat the integration
-        with twice as many steps. Peak position difference is the largest separation between matching
-        host-relative positions at common samples. Conservation errors are relative to the start of this
-        run.
+        A fixed-step fourth-order Yoshida composition runs in double precision. Steps per orbit refers to
+        the shortest initial period. Lab divides the requested duration into whole steps. A second worker
+        can repeat the integration with twice as many steps. Peak position difference is the largest
+        separation between matching host-relative positions at common samples. Conservation errors are
+        relative to the start of this run.
       </p>
       <p>
         Increase the resolution and compare again. A small energy error alone cannot establish orbital
-        accuracy or long-term stability. The solver rejects under-resolved approaches. It has no contact
-        detection, adaptive encounter solver, gas, migration, accretion or relativistic forces.
+        accuracy or long-term stability. Yoshida rejects under-resolved approaches and ignores radii.
+        Choose adaptive integration for close encounters.
+      </p>
+      <h3>Close encounters</h3>
+      <p>
+        Bulirsch–Stoer adapts the timestep for all bodies. It checks pairwise crossing and free-fall
+        times and extrapolates modified midpoint solutions. The tolerance controls local differences.
+        Global accuracy depends on the full trajectory. Refinement halves the maximum step and tightens
+        tolerance tenfold.
+      </p>
+      <p>
+        The closest approach is the minimum 3D centre separation across all pairs, including the host.
+        Lab searches for radial turning points between accepted steps. It stops on the first crossing of
+        the larger of the sum of radii and the specified separation. A stop records positions and
+        velocities without imposing a collision outcome. Very shallow tangencies and multiple extrema in
+        one step can be missed. Repeat at finer settings. The Numerical checks panel compares the two
+        runs at their respective stops, or at their closest approaches if both finish. A different pair
+        or stop reason triggers a warning.
+      </p>
+      <h3>Fogg–Nelson migration controls</h3>
+      <p>
+        The Type II control applies
+        <a href="https://arxiv.org/pdf/astro-ph/0507180#page=3">Fogg &amp; Nelson (2005), equation 6</a>
+        to body 1, with τ = 237,000 (a / 5 AU)³ᐟ² yr. The isolated giant starts at 5 AU. Run to 0.1 AU
+        requests 170,000 yr and stops at the first crossing of that semi-major axis. Turn off the force
+        to run a gravity control. The second example adds one synthetic embryo. Neither contains the
+        paper’s evolving solids disk, gas drag, accretion or post-migration phase.
+      </p>
+      <p>
+        For forced runs the energy plot subtracts the integrated external work W. The angular momentum
+        residual subtracts the integrated torque. CSV exports include both quantities. The XY view
+        follows the host while the integration frame is inertial and initially barycentric.
       </p>
       <h3>Perturbation field</h3>
       <p>

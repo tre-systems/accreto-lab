@@ -51,7 +51,7 @@ def check_field(file, data):
     print(f"Field grid agrees with the Python force sum at {checked} cells.")
 
 
-def check(driver, url, directory, gpu):
+def check(driver, url, directory, gpu, long_run):
     wait = WebDriverWait(driver, 20, poll_frequency=0.1)
 
     def element(name):
@@ -150,12 +150,192 @@ def check(driver, url, directory, gpu):
         "64.532" in element("provenance").text
         and "4.5917" in element("provenance").text
     )
-    for width in (320, 390, 768, 1024, 1440):
-        viewport(width)
-        wait.until(lambda _: driver.execute_script("return innerWidth") == width)
-        assert driver.execute_script(
-            "return document.documentElement.scrollWidth <= innerWidth"
-        ), width
+
+    def close_export():
+        driver.find_element(By.CSS_SELECTOR, "#exports .close").click()
+
+    def change(field, value):
+        element(field).clear()
+        element(field).send_keys(str(value))
+
+    def wait_outcome(label):
+        wait.until(
+            lambda _: label in element("outcome").text and element("run").is_enabled()
+        )
+
+    def assert_widths():
+        for width in (320, 390, 768, 1024, 1440):
+            viewport(width)
+            wait.until(lambda _: driver.execute_script("return innerWidth") == width)
+            assert driver.execute_script(
+                "return document.documentElement.scrollWidth <= innerWidth"
+            ), width
+
+    def collect(name, suffix):
+        file = directory / ("accreto-lab-" + suffix)
+        if file.exists():
+            file.rename(
+                directory / ("previous-" + str(len(list(directory.iterdir()))) + suffix)
+            )
+        return download(name, suffix)
+
+    assert_widths()
+    choose("preset", "flyby")
+    wait_run("Close flyby")
+    assert (
+        "1.0695" in element("bodies").text and "0.00013938" in element("interpret").text
+    )
+    assert "adaptive" in Select(element("solver")).first_selected_option.text
+    click("inspect")
+    assert "Relative motion" in element("mapTitle").text
+    assert element("clock").text.startswith("0.0947344")
+    assert not element("heat").is_displayed()
+    click("rewind")
+    origin = element("clock").text
+    assert not origin.startswith("0 /")
+    click("play")
+    wait.until(lambda _: element("clock").text != origin)
+    click("play")
+    assert_widths()
+    click("return")
+    assert element("heat").is_displayed()
+    choose("solver", "fixed")
+    change("resolution", 128)
+    assert element("pending").is_displayed()
+    click("run")
+    wait.until(lambda _: "Unresolved" in element("notice").text)
+    assert (
+        "Previous" in element("status").text
+        and element("solver").get_attribute("value") == "adaptive"
+    )
+    driver.find_element(By.CSS_SELECTOR, "#accuracy summary").click()
+    change("stopAU", 0.001)
+    click("run")
+    wait_outcome("Separation limit")
+    assert "0.001 AU apart" in element("interpret").text
+    change("stopAU", 0.1)
+    click("run")
+    wait.until(lambda _: "start at or inside" in element("notice").text)
+    assert element("stopAU").get_attribute("value") == "0.001"
+    driver.find_element(By.CSS_SELECTOR, "#accuracy summary").click()
+    choose("preset", "contact")
+    wait_outcome("First contact")
+    assert "1.0705" in element("bodies").text
+    assert "0.09400253" in element("clock").text
+    assert (
+        "Stopped" in element("status").text
+        and "0.5 yr integrated" not in element("status").text
+    )
+    driver.find_element(By.CSS_SELECTOR, "#report summary").click()
+    assert "Stop time difference" in element("details").text
+    assert "Speed difference" in element("details").text
+    click("inspect")
+    assert_widths()
+    driver.find_element(By.CSS_SELECTOR, "#report summary").click()
+    click("export")
+    assert not element("saveFrame").is_enabled()
+    terminal = json.loads(collect("saveRun", "experiment.json").read_text())
+    assert terminal["summary"]["base"]["stop"]["kind"] == "contact"
+    assert terminal["summary"]["refined"]["stop"]["kind"] == "contact"
+    assert terminal["settings"]["years"] == 0.5
+    delta = terminal["summary"]["eventDifference"]
+    assert delta["matched"] and delta["time"] < 1e-10 and delta["kind"] == "contact"
+    with collect("saveData", "series.csv").open() as file:
+        rows = list(csv.DictReader(file))
+    assert {r["resolution"] for r in rows if r["stop"] == "contact"} == {
+        "base",
+        "refined",
+    }
+    t = terminal["summary"]["integratedYears"]
+    assert t == max(float(r["run_yr"]) for r in rows if r["resolution"] == "base")
+    assert all(r["dt_yr"] == "" for r in rows)
+    close_export()
+    click("return")
+    element("scrub").send_keys(Keys.ARROW_LEFT)
+    click("export")
+    pre = collect("saveFrame", "checkpoint.json")
+    close_export()
+    element("file").send_keys(str(pre))
+    wait.until(lambda _: element("sourceTag").text == "Checkpoint")
+    wait_outcome("First contact")
+    epoch = json.loads(pre.read_text())["state"]["epoch"]
+    assert math.isclose(
+        float(element("clock").text.split()[0]) + epoch, t, abs_tol=1e-9
+    )
+    print(
+        "Flyby inspection, invalid settings, contact, threshold, export and adaptive restart passed."
+    )
+    choose("preset", "migration")
+    wait_run("Fogg–Nelson · Type II")
+    assert "4.56862 AU" in element("outcome").text
+    assert "Energy residual" in element("energyLabel").text
+    assert "Sparse playback" in element("sampling").text
+    assert_widths()
+    click("disk")
+    assert "4803 bodies" in element("diskStats").text
+    assert "4,728" in element("diskPreview").text
+    initial = element("diskStats").text
+    change("seed", 42)
+    assert not element("saveDisk").is_enabled()
+    click("redraw")
+    assert initial != element("diskStats").text
+    with collect("saveDisk", "disk-42.csv").open() as file:
+        rows = list(csv.DictReader(file))
+    assert len(rows) == 4803 and rows[-1]["used_super_total"] == "4728"
+    assert math.isclose(sum(float(row["m_ME"]) for row in rows), 24.81)
+    assert sum(float(row["a_AU"]) < 2.7 for row in rows) == 3402
+    change("seed", 2005)
+    click("redraw")
+    assert element("diskStats").text == initial
+    viewport(390)
+    assert driver.execute_script(
+        "const d=document.getElementById('diskPreview');return d.scrollWidth<=d.clientWidth"
+    )
+    viewport(1340)
+    driver.find_element(By.CSS_SELECTOR, "#diskPreview .close").click()
+    print("Seed replay, disk counts, mass, CSV and mobile dialog passed.")
+    click("fullPath")
+    wait.until(lambda _: element("cancel").is_displayed())
+    click("cancel")
+    assert element("years").get_attribute("value") == "20000"
+    assert "4.56862 AU" in element("outcome").text
+    click("drive")
+    change("years", 100)
+    click("run")
+    wait.until(lambda _: "Gravity only" in element("interpret").text)
+    assert (
+        element("axis").text == "5" and "Relative energy" in element("energyLabel").text
+    )
+    click("drive")
+    if long_run:
+        click("fullPath")
+        WebDriverWait(driver, 150).until(
+            lambda _: "Reached the 0.1 AU" in element("interpret").text
+        )
+        assert element("axis").text == "0.1"
+        assert "157553" in element("status").text
+        click("export")
+        full = json.loads(collect("saveRun", "experiment.json").read_text())
+        assert abs(full["summary"]["integratedYears"] - 157553.1085) < 0.001
+        assert full["summary"]["energy"] < 1e-7
+        close_export()
+        print("Full 5 to 0.1 AU migration passed at both resolutions.")
+    choose("preset", "embryo")
+    wait_run("Giant and embryo")
+    assert "reduced system" in element("interpret").text
+    click("export")
+    with collect("saveData", "series.csv").open() as file:
+        data = list(csv.DictReader(file))
+    assert float(data[-1]["work"]) < 0 and abs(float(data[-1]["dE_absE0"])) < 1e-9
+    assert data[-1]["integrator"] == "adaptive" and data[-1]["body"] == "Embryo"
+    assert "Eq. 6" in data[-1]["force"]
+    close_export()
+    click("methods")
+    assert "Fogg" in element("guide").text and "tolerance" in element("guide").text
+    driver.find_element(By.CSS_SELECTOR, "#guide .close").click()
+    print(
+        "Type II controls, cancellation, energy accounting and force metadata passed."
+    )
     assert not errors, errors
     print(
         "Playback, editing, comparison, exports, restart provenance and viewport checks passed."
@@ -169,6 +349,9 @@ if __name__ == "__main__":
     parser.add_argument(
         "--gpu", action="store_true", help="Require WebGPU and its f64 spot checks"
     )
+    parser.add_argument(
+        "--long", action="store_true", help="Integrate all the way to 0.1 AU"
+    )
     args = parser.parse_args()
     options = webdriver.FirefoxOptions()
     options.enable_bidi = True
@@ -181,4 +364,4 @@ if __name__ == "__main__":
             "browser.helperApps.neverAsk.saveToDisk", "application/json,text/csv"
         )
         with webdriver.Firefox(options=options) as firefox:
-            check(firefox, args.url, Path(downloads), args.gpu)
+            check(firefox, args.url, Path(downloads), args.gpu, args.long)

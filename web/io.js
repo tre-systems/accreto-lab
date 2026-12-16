@@ -1,7 +1,7 @@
 import { schema, importState } from './model.js';
 import revision from './revision.js';
 
-function save(filename, data, type) {
+export function save(filename, data, type) {
   const link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob(Array.isArray(data) ? data : [data], { type }));
   link.download = 'accreto-lab-' + filename;
@@ -16,8 +16,9 @@ export function saveState(run, index) {
     schema,
     revision,
     units: 'AU, solar mass, year (G=4π²)',
-    frame: 'barycentric XYZ',
-    method: 'Yoshida 4, Newtonian point masses, f64',
+    frame: 'inertial XYZ, initially barycentric',
+    method:
+      settings.solver === 'adaptive' ? 'Bulirsch–Stoer, f64' : 'Yoshida 4, Newtonian point masses, f64',
     state: frame
       ? { ...state, epoch: state.epoch + frame.time, rows: frame.bodies.map((b) => b.row) }
       : state,
@@ -36,7 +37,7 @@ export function saveState(run, index) {
 
 export function saveSeries({ frames, fine, state, settings }) {
   const csv = [
-    'revision,resolution,dt_yr,step,epoch_yr,run_yr,body,m_Msun,x_au,y_au,z_au,vx_au_yr,vy_au_yr,vz_au_yr,a_au,e,i_deg,E,Lx,Ly,Lz,dE_absE0,dL_normL0,source,seed,profile,disk_Myr,source_orbital_yr,minimum_ME,omitted_ME\n',
+    'revision,resolution,dt_yr,step,epoch_yr,run_yr,body,m_Msun,x_au,y_au,z_au,vx_au_yr,vy_au_yr,vz_au_yr,a_au,e,i_deg,E,Lx,Ly,Lz,dE_absE0,dL_normL0,source,seed,profile,disk_Myr,source_orbital_yr,minimum_ME,omitted_ME,integrator,step_cap_yr,tolerance,radius_AU,stop_AU,force,work,angular_impulse_x,angular_impulse_y,angular_impulse_z,closest,stop\n',
   ];
   const s = state.source;
   const quote = (x) =>
@@ -51,8 +52,8 @@ export function saveSeries({ frames, fine, state, settings }) {
       const rows = f.bodies.map(({ row, a, e, i }, id) =>
         [
           revision,
-          series === frames ? 'base' : 'half',
-          settings.h / (series === frames ? 1 : 2),
+          series === frames ? 'base' : 'refined',
+          settings.solver === 'adaptive' ? '' : settings.h / (series === frames ? 1 : 2),
           f.step,
           state.epoch + f.time,
           f.time,
@@ -70,6 +71,16 @@ export function saveSeries({ frames, fine, state, settings }) {
           s.orbital_years,
           s.minimumME,
           s.omittedME,
+          settings.solver,
+          settings.h / (series === frames ? 1 : 2),
+          settings.solver === 'adaptive' ? settings.tolerance / (series === frames ? 1 : 10) : '',
+          state.radii?.[id] ?? 0,
+          settings.stopAU,
+          quote(settings.force),
+          f.work,
+          ...f.impulse,
+          f.closest ? 1 : 0,
+          f.stop,
         ].join(','),
       );
       csv.push(rows.join('\n') + '\n');

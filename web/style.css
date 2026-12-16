@@ -989,3 +989,297 @@ dialog h3 {
     gap: 5px;
   }
 }
+#result {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 13px 17px;
+  border: 1px solid #27534f;
+  border-radius: 9px;
+  background: #10242a;
+  margin: 0 0 16px;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+#result strong {
+  color: var(--accent);
+}
+#result.halt {
+  background: #28231e;
+  border-color: #665036;
+}
+#result.halt strong,
+#pending {
+  color: #f6be79;
+}
+#inspect {
+  flex-shrink: 0;
+}
+#result p,
+.hint,
+#pending {
+  font-size: 12px;
+  line-height: 1.5;
+}
+#result p {
+  margin: 3px 0 0;
+  color: #c0d1de;
+}
+#solver,
+#tolerance,
+#fullPath {
+  width: 100%;
+}
+#solver,
+#tolerance {
+  font-size: 13px;
+}
+.hint {
+  color: var(--muted);
+  margin: 6px 0 12px;
+}
+#pending {
+  margin-top: 7px;
+}
+details {
+  font-size: 12px;
+  margin-top: 13px;
+}
+summary {
+  color: #a7deda;
+  cursor: pointer;
+  font-weight: 550;
+}
+details label {
+  margin-top: 9px;
+}
+#report {
+  padding-top: 11px;
+  border-top: 1px solid var(--line);
+}
+#report dd {
+  overflow-wrap: anywhere;
+}
+#report dl {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+#return,
+#fullPath {
+  padding: 6px 10px;
+}
+#fullPath {
+  margin-bottom: 12px;
+}
+#hostRadius {
+  max-width: 160px;
+  margin-bottom: 8px;
+}
+#bodyEditor label {
+  margin-top: 10px;
+}
+#bodyEditor .wide table {
+  min-width: 840px;
+}
+#pairHint {
+  margin-top: 0;
+}
+#plane {
+  max-width: 50%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#speed {
+  max-width: 115px;
+}
+#playback output {
+  overflow-wrap: anywhere;
+}
+#experiment .check {
+  white-space: normal;
+}
+#editError {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 980px) {
+  #report {
+    grid-column: 1/-1;
+  }
+}
+@media (max-width: 760px) {
+  #result {
+    display: block;
+    padding: 12px;
+  }
+  #inspect {
+    margin-top: 9px;
+  }
+  #clock {
+    font-size: 11px;
+  }
+  #speed {
+    max-width: 94px;
+  }
+  #mapTitle {
+    font-size: 13px;
+  }
+}
+.timing {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
+  gap: 10px;
+}
+.timing label {
+  font-size: 12px;
+}
+.timing input {
+  min-width: 0;
+}
+#forceName {
+  overflow-wrap: anywhere;
+}
+#experiment .check {
+  margin: 11px 0;
+}
+#experiment hr {
+  margin: 12px 0;
+}
+#solverHint {
+  margin-bottom: 10px;
+}
+#speed {
+  width: 111px;
+  max-width: 111px;
+}
+@media (min-width: 981px) {
+  main:has(#result:not([hidden])) .layout {
+    min-height: clamp(580px, calc(100dvh - 295px), 970px);
+  }
+  .bar {
+    padding-block: 16px;
+  }
+  #result {
+    padding-block: 10px;
+  }
+  #experiment,
+  .readings {
+    padding-block: 13px;
+  }
+  .panel > h2,
+  .viewbar {
+    height: 48px;
+  }
+  .readings canvas {
+    min-height: 75px;
+  }
+  .readings .plotTitle {
+    margin-top: 11px;
+  }
+  .playback {
+    padding-block: 13px;
+  }
+  #host {
+    margin: 10px 0 6px;
+    font-size: 12px;
+  }
+  .setup td,
+  .setup th {
+    padding-block: 5px;
+  }
+  #experiment input[type='number'],
+  #preset,
+  #solver {
+    height: 36px;
+    padding-block: 6px;
+  }
+  #experiment label {
+    margin-bottom: 5px;
+  }
+  #experiment label.check {
+    margin-bottom: 13px;
+  }
+}
+@media (max-width: 480px) {
+  #speed {
+    width: 102px;
+    padding-inline: 6px 21px;
+  }
+  #result p {
+    overflow-wrap: anywhere;
+  }
+  .bar > div:first-child {
+    flex-wrap: wrap;
+  }
+  #mapTitle {
+    font-size: 13px;
+  }
+  .playback > div {
+    gap: 5px;
+    flex-wrap: wrap;
+  }
+  output {
+    text-align: right;
+  }
+}
+.resultActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.resultActions button {
+  white-space: nowrap;
+}
+#diskPlot {
+  width: 100%;
+  display: block;
+  margin: 16px 0;
+  background: var(--input);
+  border-radius: 8px;
+  padding: 8px;
+}
+#diskPreview table {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+#diskPreview th {
+  max-width: 120px;
+}
+#diskPreview .between input {
+  flex: 1;
+}
+#diskPreview #seed {
+  width: 60%;
+}
+@media (max-width: 760px) {
+  .resultActions {
+    margin-top: 9px;
+  }
+  #inspect {
+    margin: 0;
+  }
+  #diskPreview {
+    padding: 15px;
+  }
+}
+
+#diskPreview .discrepancy {
+  color: #fed497;
+  font-size: 13px;
+}
+#diskPreview p {
+  margin-block: 10px;
+  line-height: 1.45;
+}
+#diskPreview td:first-child {
+  max-width: none;
+}
+@media (max-width: 480px) {
+  #diskPreview table {
+    table-layout: fixed;
+  }
+  #diskPreview td,
+  #diskPreview th {
+    font-size: 11px;
+  }
+}

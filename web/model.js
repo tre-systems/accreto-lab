@@ -1,10 +1,10 @@
-// Lab state rows are barycentric [solar masses, AU × 3, AU/yr × 3].
+// Lab state rows are inertial (initially barycentric) [solar masses, AU × 3, AU/yr × 3].
 export const EARTH = 3.0034896e-6;
 export const TAU = 2 * Math.PI;
 export const schema = 'accreto-lab/v1';
 const deg = Math.PI / 180;
 
-// Name, Earth masses, a (AU), e, i, ascending node, argument of periapsis, true anomaly (degrees)
+// Name, Earth masses, a (AU), e, i, ascending node, argument of periapsis, true anomaly (degrees), optional radius (AU)
 export const presets = {
   warm: {
     name: 'Warm Jupiter',
@@ -13,6 +13,41 @@ export const presets = {
       ['Giant', 159, 0.46, 0.06, 0, 0, 15, 38],
       ['Inner', 1, 0.89, 0.095, 2, 60, 50, 125],
       ['Outer', 1.7, 1.42, 0.16, 4, 15, 30, 65],
+    ],
+  },
+  migration: {
+    name: 'Fogg–Nelson · Type II',
+    star: 1,
+    planets: [['Giant', 159, 5, 0, 0, 0, 0, 0, 0]],
+    hostRadius: 0.014,
+    reference: 'Fogg & Nelson (2005), Eq. 6, isolated giant control',
+  },
+  embryo: {
+    name: 'Giant and embryo',
+    star: 1,
+    hostRadius: 0.014,
+    planets: [
+      ['Giant', 159, 5, 0.04, 2, 60, 10, 40, 0.0004],
+      ['Embryo', 0.1, 3.4, 0.02, 1, 0, 100, 20, 0.00002],
+    ],
+    reference: 'Fogg & Nelson (2005), Eq. 6, synthetic giant and icy embryo control',
+  },
+  flyby: {
+    name: 'Close flyby',
+    star: 1,
+    hostRadius: 0.00465,
+    planets: [
+      ['A', 1, 1, 0, 0, 0, 0, 0, 0.0000426],
+      ['B', 1, 1.0695, 0.08, 0, 0, 0, -2, 0.0000426],
+    ],
+  },
+  contact: {
+    name: 'First contact',
+    star: 1,
+    hostRadius: 0.00465,
+    planets: [
+      ['A', 1, 1, 0, 0, 0, 0, 0, 0.0000426],
+      ['B', 1, 1.0705, 0.08, 0, 0, 0, -2, 0.0000426],
     ],
   },
   resonance: {
@@ -81,6 +116,7 @@ export function synthetic(input) {
     names,
     rows: barycentric(rows),
     epoch: 0,
+    radii: [input.hostRadius ?? 0, ...planets.map((p) => p[8] ?? 0)],
     source: { kind: 'synthetic', elements: input },
   });
 }
@@ -109,6 +145,7 @@ export function fromAccreto(cutoff) {
   ];
   return validate({
     name: 'Accreto ' + seed,
+    radii: [cutoff.star_radius_au ?? 0, ...retained.map((p) => p.radius_au ?? 0)],
     epoch: 0,
     rows: barycentric(rows),
     names: ['Host', ...retained.map((p) => '#' + p.id)],
@@ -123,7 +160,7 @@ export function fromAccreto(cutoff) {
       omitted: particles.length - retained.length,
       omittedME,
       limitation:
-        'Accelerated formation. Disk age is not elapsed orbital time. Mass cut changes gravity. Gas forces, growth and collisions excluded.',
+        'Accelerated formation. Disk age is not elapsed orbital time. Mass cut changes gravity. Residual gas, growth and collision response excluded.',
     },
   });
 }
@@ -138,6 +175,13 @@ export function validate(state) {
     rows.every(
       (row) => Array.isArray(row) && row.length === 7 && row.every(Number.isFinite) && row[0] > 0,
     ),
+  );
+  requireInput(
+    state.radii === undefined ||
+      (Array.isArray(state.radii) &&
+        state.radii.length === rows.length &&
+        state.radii.every((r) => Number.isFinite(r) && r >= 0)),
+    'Radii must be non-negative AU values, one per body.',
   );
   requireInput(
     Array.isArray(names) &&
@@ -167,7 +211,26 @@ export function importState(data) {
   return fromAccreto(data.cutoff ?? data);
 }
 
-export function plan(state, years, resolution) {
+export function plan(
+  state,
+  years,
+  resolution,
+  { solver = 'fixed', drive = false, stopAU = 0, tolerance = 1e-11 } = {},
+) {
+  requireInput(['fixed', 'adaptive'].includes(solver), 'Unsupported integration method.');
+  const adaptive = solver === 'adaptive';
+  requireInput(
+    typeof drive === 'boolean' && (!drive || adaptive),
+    'Migration requires the adaptive solver.',
+  );
+  requireInput(
+    Number.isFinite(stopAU) &&
+      stopAU >= 0 &&
+      Number.isFinite(tolerance) &&
+      tolerance >= 1e-13 &&
+      tolerance <= 1e-7,
+    'Use a non-negative stop distance and a tolerance from 10⁻¹³ to 10⁻⁷.',
+  );
   requireInput(
     Number.isFinite(years) &&
       years > 0 &&
@@ -188,64 +251,152 @@ export function plan(state, years, resolution) {
   requireInput(period > 0 && Number.isFinite(period), 'Invalid initial period.');
   const steps = Math.max(1, Math.ceil((years / period) * resolution));
   requireInput(
-    Number.isSafeInteger(steps) && (steps * state.rows.length * (state.rows.length - 1)) / 2 <= 2e8,
+    Number.isSafeInteger(steps) &&
+      (steps * state.rows.length * (state.rows.length - 1)) / 2 <= (adaptive ? 1e7 : 2e8),
     'Run exceeds the browser work limit. Reduce duration, steps or body count.',
   );
-  return { years, period, resolution, steps, h: years / steps, stride: Math.ceil(steps / 1800) };
+  return {
+    solver,
+    drive,
+    force: drive
+      ? 'Fogg & Nelson 2005 Eq. 6, body 1, tau(5 AU)=237000 yr, end at a=0.1 AU'
+      : 'Newtonian gravity',
+    stopAU: adaptive ? stopAU : 0,
+    tolerance: adaptive ? tolerance : undefined,
+    years,
+    period,
+    resolution,
+    steps,
+    h: years / steps,
+    stride: Math.ceil(steps / 1800),
+  };
 }
 
-export function integrate(System, state, settings, factor = 1, progress = () => {}) {
-  const system = new System(state.rows.flat());
-  const frames = [];
-  const { steps, h, stride } = settings;
+function frameFrom(snap, initial, time, step, budget = [0, 0, 0, 0]) {
+  requireInput(
+    snap.every(Number.isFinite),
+    'Non-finite result. Check initial conditions and resolution.',
+  );
+  const energy = snap[0],
+    angular = Array.from(snap.slice(1, 4));
+  const work = budget[3],
+    impulse = Array.from(budget.slice(0, 3));
+  const dE = (energy - initial[0] - work) / Math.abs(initial[0]);
+  const dL =
+    Math.hypot(...angular.map((x, i) => x - initial[i + 1] - impulse[i])) /
+    Math.hypot(...initial.slice(1, 4));
+  requireInput(
+    Number.isFinite(dE) && Number.isFinite(dL),
+    'Undefined relative conservation diagnostic.',
+  );
+  const bodies = [];
+  for (let i = 4; i < snap.length; i += 10) {
+    const data = snap.subarray(i, i + 10);
+    bodies.push({ row: Array.from(data.subarray(0, 7)), a: data[7], e: data[8], i: data[9] });
+  }
+  return { time, step, energy, angular, dE, dL, work, impulse, bodies };
+}
+
+export function simulate({ System, Adaptive }, state, settings, factor = 1, progress = () => {}) {
+  const { steps, h, stride, years, solver, stopAU } = settings;
+  const adaptive = solver === 'adaptive';
+  const tolerance = settings.tolerance / (factor === 1 ? 1 : 10);
+  const radii = state.radii ?? state.rows.map(() => 0);
+  const system = adaptive
+    ? new Adaptive(state.rows.flat(), tolerance, radii, stopAU)
+    : new System(state.rows.flat());
   try {
-    let initial;
-    for (let count = 0; ; ) {
-      const snap = system.snapshot();
-      requireInput(
-        snap.every(Number.isFinite),
-        'Non-finite result. Check initial conditions and resolution.',
-      );
-      initial ??= snap;
-      const energy = snap[0],
-        angular = Array.from(snap.slice(1, 4));
-      const dE = (energy - initial[0]) / Math.abs(initial[0]);
-      const dL =
-        Math.hypot(...angular.map((x, i) => x - initial[i + 1])) / Math.hypot(...initial.slice(1, 4));
-      requireInput(
-        Number.isFinite(dE) && Number.isFinite(dL),
-        'Undefined relative conservation diagnostic.',
-      );
-      const bodies = state.rows.map((_, i) => {
-        const data = snap.subarray(4 + 10 * i, 14 + 10 * i);
-        return { row: Array.from(data.subarray(0, 7)), a: data[7], e: data[8], i: data[9] };
-      });
-      frames.push({
-        time: count === steps ? settings.years : count * h,
-        step: count * factor,
-        energy,
-        angular,
-        dE,
-        dL,
-        bodies,
-      });
-      if (count === steps) break;
+    if (settings.drive) system.enable_type_ii();
+    const initial = system.snapshot();
+    const frames = [frameFrom(initial, initial, 0, 0)];
+    for (let count = 0; count < steps; ) {
       const advance = Math.min(steps - count, stride);
-      system.advance(advance * factor, h / factor);
       count += advance;
+      const target = count === steps ? years : count * h;
+      let time = target;
+      if (adaptive) {
+        // Short encounter experiments retain internal steps around the passage.
+        do {
+          const details = steps <= 1800 && frames.length < 4000;
+          time = system.until(target, h / factor, details);
+          if (time === target || system.stopped() || time - frames.at(-1).time < (0.99 * h) / factor)
+            frames.push(frameFrom(system.snapshot(), initial, time, system.steps(), system.budget()));
+        } while (time < target && !system.stopped());
+      } else {
+        system.advance(advance * factor, h / factor);
+        frames.push(frameFrom(system.snapshot(), initial, time, count * factor));
+      }
+      if (adaptive && system.stopped()) break;
       if (frames.length % 40 === 0) progress(count / steps);
     }
-    return frames;
+    if (!adaptive) return { frames, stats: { steps: steps * factor } };
+    const event = (data) => {
+      const [time, i, j, distance, speed, step] = data;
+      return { time, i, j, distance, speed, step };
+    };
+    const raw = system.closest(),
+      closest = event(raw);
+    const stop = system.stopped() ? event(system.stop()) : null;
+    if (stop)
+      stop.kind = system.at_cutoff()
+        ? 'migration endpoint'
+        : radii[stop.i] + radii[stop.j] >= stopAU
+          ? 'contact'
+          : 'threshold';
+    const position = frames.findIndex((f) => f.time >= closest.time);
+    if (position >= 0 && frames[position].time !== closest.time) {
+      frames.splice(
+        position,
+        0,
+        frameFrom(raw.subarray(10), initial, closest.time, closest.step, raw.subarray(6, 10)),
+      );
+    }
+    if (position >= 0) frames[position].closest = true;
+    if (stop) frames.at(-1).stop = stop.kind;
+    const stats = {
+      closest,
+      stop,
+      tolerance,
+      steps: system.steps(),
+      rejected: system.rejected(),
+      minStep: system.min_step(),
+    };
+    return { frames, stats };
   } finally {
     system.free();
   }
 }
 
+export function integrate(System, state, settings, factor = 1) {
+  return simulate({ System }, state, settings, factor).frames;
+}
+
+// A stop or an interior minimum is generally off the regular time grid.
+// Compare like events without interpolating either trajectory.
+export function compareEvents(base, refined) {
+  if (!base.closest || !refined) return;
+  const left = base.stop ?? base.closest,
+    right = refined.stop ?? refined.closest;
+  if (left.kind !== right.kind || left.i !== right.i || left.j !== right.j) {
+    return { matched: false };
+  }
+  return {
+    matched: true,
+    kind: left.kind ?? 'minimum',
+    i: left.i,
+    j: left.j,
+    time: Math.abs(left.time - right.time),
+    distance: Math.abs(left.distance - right.distance),
+    speed: Math.abs(left.speed - right.speed),
+  };
+}
+
 export function maxOffset(base, fine) {
-  let max = 0;
-  for (let k = 0; k < base.length; k++) {
-    const a = base[k].bodies,
-      b = fine[k].bodies;
+  const matched = new Map(fine.map((f) => [f.time, f.bodies]));
+  let max = null;
+  for (const { time, bodies: a } of base) {
+    const b = matched.get(time);
+    if (!b || time === 0) continue;
     for (let i = 1; i < a.length; i++) {
       const d = (j) => a[i].row[j] - a[0].row[j] - (b[i].row[j] - b[0].row[j]);
       max = Math.max(max, Math.hypot(d(1), d(2), d(3)));

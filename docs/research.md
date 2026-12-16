@@ -17,13 +17,41 @@ The following studies by Martyn J. Fogg and Richard P. Nelson give more direct e
 
 **The warm Jupiter preset tests only the last, gravitational part of this question.** Its three planets are illustrative. They are neither a published endpoint nor a recreation of the disk calculations. Accreto's [prescribed migration study](https://accreto.tre.systems/physics#fogg-nelson) is a separate experiment with compressed orbital time.
 
+## Fogg–Nelson 2005 controls
+
+The reference experiment asks how a giant crossing a disk redistributes the solids. Lab treats the giant’s migration and the initial solids distribution as two separate checks. Neither control can predict the mass partition in Scenarios I–V.
+
+### Giant migration
+
+The [Type II force](../src/migration.rs) follows [equations 5–6](https://arxiv.org/pdf/astro-ph/0507180#page=3) with the [section 2.3 normalization](https://arxiv.org/pdf/astro-ph/0507180#page=6). With host-relative position r, velocity v, osculating semi-major axis a and vertical unit vector k, the prescription is
+
+    τ = 237000 (a / 5 AU)^(3/2) yr
+    a_ext = −[v/2 + 50 ((v·r)r/|r|² + (v·k)k)] / τ
+
+Only body 1 receives the external acceleration. There is no compensating stellar force. To compare mechanical changes with the imposed forcing, Lab integrates the power v₁·F and torque r₁×F with the same stages and extrapolation as the orbit. Here F = m₁ a_ext, and r₁ and v₁ refer to the inertial integration frame. The centre of mass can move.
+
+The isolated control uses a 1 M☉ host and a 159 M⊕ giant (approximately half a Jupiter mass) on a circular orbit at 5 AU. Lab stops at the first detected inward crossing of a = 0.1 AU. The paper switches off the migration force and follows the system further. In the second control the giant starts at e = 0.04 and i = 2° with a 0.1 M⊕ embryo at 3.4 AU. Its angles and planetary radii are synthetic. The 0.014 AU stellar radius represents a removal boundary. [Numerical tests](../README.md#validation) separate checks against IAS15 from the secular migration prediction.
+
+### Unevolved solids
+
+The [disk generator](../src/disk.rs) draws a realization of the distributions in [Table 1 and section 2.3](https://arxiv.org/pdf/astro-ph/0507180#page=5). It uses [PCG32](https://www.pcg-random.org/using-pcg-c-basic.html), stream 54 and a user-specified unsigned 32-bit seed. Annular mass for Σ ∝ a⁻³ᐟ² is uniform in √a within each zone. Eccentricity and inclination have Rayleigh distributions with RMS 0.01 and 0.005 rad respectively. Node, argument of periapsis and **mean anomaly** are uniform over 360°. The main body editor takes **true anomaly**. The CSV contains the draw, seed, build revision and count convention.
+
+| Zone | Range (AU) | Protoplanets × M⊕ each | Super-planetesimals × M⊕ each | Total (M⊕) |
+| --- | --- | ---: | ---: | ---: |
+| Rocky | 0.4–2.7 | 66 × 0.025 | 3,336 × 0.0025 | 9.99 |
+| Icy | 2.7–4.0 | 9 × 0.1 | 1,392 × 0.01 | 14.82 |
+
+**Count discrepancy.** The paper gives 4,278 super-planetesimals in total. Its zone counts sum to 4,728 and reproduce the tabulated masses. Lab uses the zone counts, giving 4,803 bodies and 24.81 M⊕. The seed generates fresh orbital elements. The original phases are unknown.
+
+The disk preview is export-only. The [five scenarios](https://arxiv.org/pdf/astro-ph/0507180#page=6) require 0.1, 0.25, 0.5, 1 and 3 Myr of disk evolution before the giant enters. Lab does not yet model the gas drag, class-dependent interactions, mass transfer, removal rules or continued evolution needed for those experiments. Table 2 provides comparison targets for the pre-migration mass, body counts, largest object and protoplanet fraction.
+
 ## Comparable tools
 
 | Tool | Useful precedent | What Lab exposes or still lacks |
 | --- | --- | --- |
 | [Systemic Live](https://www.stefanom.org/systemic-live/) | Browser-based orbital work, numerical integrations and uncertainty estimation | Direct element editing and immediate plots. Lab has no radial-velocity fit, posterior samples or observational error model. |
 | REBOUND [archives](https://rebound.hanno-rein.de/ipython_examples/Simulationarchive/), [integrators](https://rebound.hanno-rein.de/integrators/) and [MEGNO maps](https://rebound.hanno-rein.de/ipython_examples/Megno/) | Restartable states, choice of numerical method and quantitative chaos diagnostics | Lab exports Cartesian checkpoints and uses IAS15 as an external comparator. Its field is a force ratio. A chaos map needs variational equations or another validated indicator. |
-| GENGA [hybrid solver](https://genga.readthedocs.io/en/latest/Integrator.html) and [outputs](https://genga.readthedocs.io/en/latest/Files.html) | GPU work, special handling for encounters and separate energy and event records | Lab separates its GPU grid from its f64 time evolution. A close-approach stop warrants a rerun with an encounter-capable solver. |
+| GENGA [hybrid solver](https://genga.readthedocs.io/en/latest/Integrator.html) and [outputs](https://genga.readthedocs.io/en/latest/Files.html) | GPU work, special handling for encounters and separate energy and event records | Lab separates its GPU grid from its f64 time evolution. The adaptive method resolves encounters for all bodies and stops at contact. The fixed-step guard signals when to rerun with the adaptive method. |
 | [Swiftest](https://swiftest.readthedocs.io/en/latest/api.html) | Explicit collision models, restarts and structured simulation output | JSON and CSV serve small experiments. Large runs need chunked archives, event records and traceable remnant identities. |
 
 ## Criteria for a migration experiment
