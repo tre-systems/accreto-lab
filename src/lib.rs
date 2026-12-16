@@ -28,7 +28,7 @@ impl System {
             return Err("Expected a star and 1–64 planets.".into());
         }
         let mut bodies = Vec::new();
-        for row in rows.chunks_exact(7) {
+        for row in rows.as_chunks::<7>().0 {
             if row[0] <= 0. || !row.iter().all(|x| x.is_finite()) {
                 return Err("Each mass must be positive and each coordinate finite.".into());
             }
@@ -147,14 +147,18 @@ fn check_pair(p: &Body, q: &Body, i: usize, j: usize, h: f64, d2: f64) -> Result
 #[wasm_bindgen]
 pub fn perturbations(rows: &[f64], points: &[f64]) -> Vec<f64> {
     let planets: Vec<_> = rows
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|p| {
             let r = DVec3::from_slice(p);
             (r, p[3], r * (p[3] / r.length().powi(3)))
         })
         .collect();
     points
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|xy| {
             let x = DVec3::new(xy[0], xy[1], 0.);
             let mut delta = DVec3::ZERO;
