@@ -167,9 +167,17 @@ def check(driver, url, directory, gpu, long_run):
         for width in (320, 390, 768, 1024, 1440):
             viewport(width)
             wait.until(lambda _: driver.execute_script("return innerWidth") == width)
-            assert driver.execute_script(
-                "return document.documentElement.scrollWidth <= innerWidth"
-            ), width
+            dimensions = driver.execute_script("""
+                const page = document.documentElement;
+                const buttons = [...document.querySelectorAll('nav button')];
+                return { width: page.clientWidth, content: page.scrollWidth,
+                         actions: buttons.map(b => b.getBoundingClientRect().right) };
+            """)
+            assert dimensions["content"] <= dimensions["width"], (width, dimensions)
+            assert max(dimensions["actions"]) <= dimensions["width"], (
+                width,
+                dimensions,
+            )
 
     def collect(name, suffix):
         file = directory / ("accreto-lab-" + suffix)
@@ -357,6 +365,7 @@ if __name__ == "__main__":
     options.enable_bidi = True
     if args.headless:
         options.add_argument("-headless")
+        options.set_preference("ui.useOverlayScrollbars", 0)
     with TemporaryDirectory() as downloads:
         options.set_preference("browser.download.folderList", 2)
         options.set_preference("browser.download.dir", downloads)

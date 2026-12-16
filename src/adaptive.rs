@@ -165,6 +165,7 @@ pub struct Adaptive {
     closest: Event,
     contact: Option<Event>,
     time: f64,
+    clock_error: f64,
     steps: u32,
     rejected: u32,
     min_step: f64,
@@ -216,6 +217,7 @@ impl Adaptive {
             closest,
             contact: None,
             time: 0.,
+            clock_error: 0.,
             steps: 0,
             rejected: 0,
             min_step: f64::INFINITY,
@@ -267,14 +269,16 @@ impl Adaptive {
             if self.steps >= 5_000_000 {
                 return Err("Adaptive step budget exceeded. Shorten the run.".into());
             }
-            let remaining = target - self.time;
+            // Kahan summation keeps the interval actually integrated in sync
+            // with the reported clock. Consume the carry at each exact output.
+            let remaining = (target - self.time) + self.clock_error;
             let mut dt = remaining.min(cap).min(self.pair_limit());
             // Do not take a spurious last step just to absorb clock rounding.
             if remaining - dt <= 8. * f64::EPSILON * target {
                 dt = remaining;
             }
             let next = loop {
-                if self.time + dt <= self.time || dt < 1e-16 && dt < remaining {
+                if self.after(dt) <= self.time || dt < 1e-16 && dt < remaining {
                     return Err("Encounter falls below time resolution. Supply physical radii or a larger stop distance.".into());
                 }
                 if let Some(result) = self.solver.trial(&self.system.bodies, dt)? {
@@ -293,11 +297,15 @@ impl Adaptive {
                 self.system.bodies.clone_from(&event.state);
             } else {
                 self.min_step = self.min_step.min(dt);
-                self.time = if dt == remaining {
-                    target
+                if dt == remaining {
+                    self.time = target;
+                    self.clock_error = 0.;
                 } else {
-                    self.time + dt
-                };
+                    let adjusted = dt - self.clock_error;
+                    let next_time = self.after(dt);
+                    self.clock_error = (next_time - self.time) - adjusted;
+                    self.time = next_time;
+                }
                 self.budget = next_budget;
                 self.system.bodies = next;
             }
@@ -310,6 +318,10 @@ impl Adaptive {
 }
 
 impl Adaptive {
+    fn after(&self, dt: f64) -> f64 {
+        self.time + (dt - self.clock_error)
+    }
+
     fn pair_limit(&self) -> f64 {
         let b = &self.system.bodies;
         let mut limit = f64::INFINITY;
@@ -341,13 +353,13 @@ impl Adaptive {
             } else {
                 lo = mid;
             }
-            if hi - lo <= 1e-14 || self.time + hi == self.time + lo {
+            if hi - lo <= 1e-14 || self.after(hi) == self.after(lo) {
                 break;
             }
         }
         let (state, budget) = self.refined(hi)?;
         Ok(Event {
-            time: self.time + hi,
+            time: self.after(hi),
             step: self.steps + 1,
             pair,
             state,
@@ -391,7 +403,7 @@ impl Adaptive {
                     let event = self.root(pair, dt, Root::Minimum)?;
                     crossed = event.distance() <= floor;
                     if crossed {
-                        bracket = event.time - self.time;
+                        bracket = (event.time - self.time) + self.clock_error;
                     }
                     minima.push(event);
                 }
@@ -422,7 +434,7 @@ impl Adaptive {
             }
             (contact.time, &contact.state[..], contact.budget)
         } else {
-            (self.time + dt, end, budget)
+            (self.after(dt), end, budget)
         };
         for event in minima {
             if event.time <= time && event.distance() < self.closest.distance() {

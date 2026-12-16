@@ -98,3 +98,14 @@ test('event comparison uses each run’s own event time and flags incompatible o
   assert.deepEqual(compareEvents(base, run(s, { stopAU: 0.001 }).stats), { matched: false });
   assert.equal(compareEvents(base, undefined), undefined);
 });
+
+test('regular output times introduce no tiny rounding steps on a smooth migration', () => {
+  const giant = synthetic(presets.migration);
+  const settings = plan(giant, 20000, 64, { solver: 'adaptive', drive: true });
+  for (const factor of [1, 2]) {
+    const { frames, stats } = simulate({ System, Adaptive }, giant, settings, factor);
+    assert.equal(frames.at(-1).time, settings.years);
+    assert.equal(stats.steps, settings.steps * factor);
+    assert.ok(stats.minStep > (0.999999 * settings.h) / factor);
+  }
+});

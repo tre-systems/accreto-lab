@@ -32,7 +32,7 @@ Select **Type II · isolated giant** to integrate 20,000 yr from 5 AU. Untick th
 - Initial elements are astrocentric. Lab rotates the orbital-plane vectors through the argument of periapsis, inclination and longitude of the ascending node. The phase is **true anomaly**, in degrees. The integration frame is inertial and initially barycentric. The system view shows osculating two-body orbits projected onto XY with enlarged markers.
 - [Rust](src/lib.rs) sums every gravitational pair in f64 without softening. For duration T, resolution R and shortest initial period P, the nominal number of steps is N = ceil(TR/P), with h = T/N. The browser accepts 1–64 initially bound planets. N times the number of pairs is limited to 200 million for fixed steps and 10 million for adaptive steps.
 - **Fixed** uses a fourth-order [Yoshida composition](https://doi.org/10.1016/0375-9601%2890%2990092-3) of three kick–drift–kick steps with coefficients w, 1 − 2w and w, where w = 1 / (2 − 2^(1/3)). It ignores radii and rejects a step if 4|h| reaches either the pair crossing time r/|Δv| or √(r³/G(m₁+m₂)) in a force evaluation. This heuristic can miss encounters.
-- **[Adaptive](src/adaptive.rs)** uses whole-system Bulirsch–Stoer extrapolation. It caps the step at h and 0.15 times the shortest of those pair timescales. The modified midpoint sequence uses 2, 4, …, 16 substeps with endpoint averaging and extrapolation in 1/n². From n = 8, successive diagonal estimates for each position and velocity vector q must differ by at most ε(10⁻³ + ‖q‖) in model units. Failure halves the trial interval. Each worker allows five million accepted steps. This local estimate gives no global error bound. The method is non-symplectic.
+- **[Adaptive](src/adaptive.rs)** uses whole-system Bulirsch–Stoer extrapolation. It caps the step at h and 0.15 times the shortest of those pair timescales. The modified midpoint sequence uses 2, 4, …, 16 substeps with endpoint averaging and extrapolation in 1/n². From n = 8, successive diagonal estimates for each position and velocity vector q must differ by at most ε(10⁻³ + ‖q‖) in model units. Failure halves the trial interval. Compensated summation carries time-rounding errors to the next step and accounts for them at each output boundary. Each worker allows five million accepted steps. This local estimate gives no global error bound. The method is non-symplectic.
 - The adaptive solver checks all pairs including the host at each accepted step. A negative to nonnegative change in r·Δv brackets a minimum. Lab bisects and reintegrates from the left endpoint to locate the minimum and any earlier inward crossing of max(Rᵢ + Rⱼ, stop distance). Bisection stops at a bracket width of 10⁻¹⁴ yr, clock precision or 48 iterations. The earliest stop wins. The reported minimum includes endpoints and excludes all later motion. Multiple extrema in one step and near tangencies can escape detection. Lab has no regularisation, merger or escape prescription.
 - Independent workers compare h and h/2. For adaptive runs these are caps and the second worker also divides ε by ten. Lab compares host-relative planet positions only at identical sample times. The **Numerical checks** panel also compares each run at its own stop or closest approach. The JSON field `summary.eventDifference` holds absolute differences in time, separation and relative speed when the event type and pair agree. It cannot identify whether two minima belong to the same orbital passage.
 - The regular grid includes at most 1,801 samples. Short adaptive runs retain additional internal steps. Lab includes the closest and stopping states, which can differ in time between runs. Sparse playback can alias motion even when integration resolves it.
@@ -79,19 +79,19 @@ CI requires the finer error below 8 × 10⁻⁶ AU and a ratio between 14 and 18
 
 | Quantity | Measured maximum | CI limit |
 | --- | ---: | ---: |
-| Event time (yr) | 7.75 × 10⁻¹³ | 10⁻¹⁰ |
-| Event separation (AU) | 9.69 × 10⁻¹⁵ | 10⁻¹⁰ |
-| Relative speed (AU/yr) | 4.63 × 10⁻¹¹ | 10⁻⁶ |
-| Inertial position at saved times (AU) | 5.35 × 10⁻¹¹ | 10⁻⁸ |
-| Inertial velocity at saved times (AU/yr) | 3.80 × 10⁻¹⁰ | 10⁻⁶ |
+| Event time (yr) | 3.22 × 10⁻¹³ | 10⁻¹⁰ |
+| Event separation (AU) | 4.30 × 10⁻¹⁵ | 10⁻¹⁰ |
+| Relative speed (AU/yr) | 4.06 × 10⁻¹¹ | 10⁻⁶ |
+| Inertial position at saved times (AU) | 4.26 × 10⁻¹¹ | 10⁻⁸ |
+| Inertial velocity at saved times (AU/yr) | 3.10 × 10⁻¹⁰ | 10⁻⁶ |
 
 These differences measure agreement for selected initial conditions. They cannot establish accuracy for arbitrary scattering geometries or after chaotic divergence.
 
 ### Migration controls
 
-[The 1,000 yr IAS15 comparisons](tests/migration.py) implement the velocity-dependent force separately in Python. The largest sampled position differences are 1.37 × 10⁻¹⁰ AU for the isolated giant and 1.46 × 10⁻⁹ AU for the tilted giant and embryo. CI checks positions to 10⁻⁷ AU, the giant’s semi-major axis to 10⁻⁹ AU and normalized external work and torque integrals to 10⁻⁹.
+[The 1,000 yr IAS15 comparisons](tests/migration.py) implement the velocity-dependent force separately in Python. The largest sampled position differences are 1.29 × 10⁻¹⁰ AU for the isolated giant and 2.50 × 10⁻¹⁰ AU for the tilted giant and embryo. CI checks positions to 10⁻⁷ AU, the giant’s semi-major axis to 10⁻⁹ AU and normalized external work and torque integrals to 10⁻⁹.
 
-[The full isolated passage](tests/adaptive.test.mjs) checks the circular orbit-averaged prediction a(t) = 5(1 − 1.5t/237000)^(2/3) AU. Both runs reach 0.1 AU at about 157,553.109 yr. CI requires the time within 0.001 yr, sampled semi-major axes within 10⁻⁷ AU and energy and angular momentum residuals below 10⁻⁷ and 10⁻⁸ respectively. This check tests secular evolution only. It cannot validate orbital phase, capture or the fate of disk material.
+[The full isolated passage](tests/adaptive.test.mjs) checks the circular orbit-averaged prediction a(t) = 5(1 − 1.5t/237000)^(2/3) AU. Both runs reach 0.1 AU at about 157,553.109 yr. CI requires the time within 0.001 yr, sampled semi-major axes within 10⁻⁷ AU and energy and angular momentum residuals below 10⁻⁷ and 10⁻⁸ respectively. The maximum position difference between the two runs at common output times is approximately 9.93 × 10⁻⁵ AU. This check tests secular evolution only. It cannot validate orbital phase, capture or the fate of disk material.
 
 ## Development
 

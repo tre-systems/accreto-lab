@@ -33,9 +33,6 @@ dd,
 fieldset {
   margin: 0;
 }
-body {
-  min-width: 320px;
-}
 header,
 nav,
 .brand,
@@ -868,11 +865,19 @@ dialog h3 {
   }
 }
 @media (max-width: 410px) {
+  header {
+    height: auto;
+    flex-direction: column;
+    gap: 7px;
+    padding-block: 9px;
+  }
   nav {
-    gap: 2px;
+    width: 100%;
+    gap: 6px;
   }
   nav button {
-    padding: 6px;
+    flex: 1;
+    padding: 8px 4px;
   }
   .brand img {
     width: 25px;
