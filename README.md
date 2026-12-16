@@ -1,10 +1,16 @@
 # Accreto Lab
 
-[Open Accreto Lab](https://accreto-lab.tre.systems) · [Research review](docs/research.md) · [Validation](#validation)
+[Open Accreto Lab](https://accreto-lab.tre.systems) · [Disk evolution](https://accreto-lab.tre.systems/evolution.html) · [Research review](docs/research.md) · [Validation](#validation)
 
 Accreto Lab runs reproducible experiments in planetary dynamics. A researcher can change a system, integrate it twice, inspect the differences and export the results entirely in a browser. The application keeps files and calculations on the device. It needs no account or installation.
 
-**Scientific scope.** Lab integrates Newtonian gravity with an optional Type II force on the first planet. It can follow close approaches up to first contact and test resolution over a specified interval. It cannot certify long-term stability, determine collision outcomes or predict habitability.
+**Scientific scope.** The orbital workspace models Newtonian gravity with an optional Type II force and stops at first contact. The separate disk workspace models pre-migration solids with gas drag, inelastic accretion and stellar removal. Neither establishes long-term stability or habitability.
+
+## Compare the pre-migration disk with Fogg & Nelson
+
+[Disk evolution](https://accreto-lab.tre.systems/evolution.html) starts with a statistical calculation at the five [Table 2](https://arxiv.org/pdf/astro-ph/0507180#page=6) epochs. Use **Show Lab − paper** to inspect signed residuals. This approximation fixes the protoplanet orbits and estimates packet capture. It overpredicts the surviving solid mass at 3 Myr by about 9.2 Earth masses across eight seeds. See the [methods and numerical checks](docs/disk.md) and [all 80 results](docs/table2.csv).
+
+Select **Direct N-body** to integrate the 4,803 solids with mutual forces, excluding interactions between super-planetesimals. Start with one year. Save a **Checkpoint** after pausing or reaching the target. The end epoch is absolute and **Continue integration** resumes the same disk. The first Table 2 epoch is 100,000 orbital years. Large runs can take days or longer and stop when the page closes. The app leaves unreached epochs blank.
 
 ## Run a comparison
 
@@ -26,14 +32,14 @@ Select **Close flyby**, then **Inspect approach**. The map centres on body A, pl
 
 Select **Type II · isolated giant** to integrate 20,000 yr from 5 AU. Untick the Type II force and rerun to measure drift under gravity alone. Enable the force and choose **Run to 0.1 AU** for the full isolated passage. **Giant and embryo** tests the same force with an inclined giant and one perturber. **Initial disk · Table 1** generates a separate seeded sample for inspection and CSV export. The [research notes](docs/research.md#foggnelson-2005-controls) specify the force, disk sampling and limits of the comparison with the paper.
 
-## Model and clocks
+## Orbital workspace model and clocks
 
 - The units are AU, solar masses and years with G = 4π². A year is the Kepler period for a massless body at 1 AU around one solar mass. Synthetic inputs use 1 M⊕ = 3.0034896 × 10⁻⁶ M☉.
 - Initial elements are astrocentric. Lab rotates the orbital-plane vectors through the argument of periapsis, inclination and longitude of the ascending node. The phase is **true anomaly**, in degrees. The integration frame is inertial and initially barycentric. The system view shows osculating two-body orbits projected onto XY with enlarged markers.
 - [Rust](src/lib.rs) sums every gravitational pair in f64 without softening. For duration T, resolution R and shortest initial period P, the nominal number of steps is N = ceil(TR/P), with h = T/N. The browser accepts 1–64 initially bound planets. N times the number of pairs is limited to 200 million for fixed steps and 10 million for adaptive steps.
 - **Fixed** uses a fourth-order [Yoshida composition](https://doi.org/10.1016/0375-9601%2890%2990092-3) of three kick–drift–kick steps with coefficients w, 1 − 2w and w, where w = 1 / (2 − 2^(1/3)). It ignores radii and rejects a step if 4|h| reaches either the pair crossing time r/|Δv| or √(r³/G(m₁+m₂)) in a force evaluation. This heuristic can miss encounters.
 - **[Adaptive](src/adaptive.rs)** uses whole-system Bulirsch–Stoer extrapolation. It caps the step at h and 0.15 times the shortest of those pair timescales. The modified midpoint sequence uses 2, 4, …, 16 substeps with endpoint averaging and extrapolation in 1/n². From n = 8, successive diagonal estimates for each position and velocity vector q must differ by at most ε(10⁻³ + ‖q‖) in model units. Failure halves the trial interval. Compensated summation carries time-rounding errors to the next step and accounts for them at each output boundary. Each worker allows five million accepted steps. This local estimate gives no global error bound. The method is non-symplectic.
-- The adaptive solver checks all pairs including the host at each accepted step. A negative to nonnegative change in r·Δv brackets a minimum. Lab bisects and reintegrates from the left endpoint to locate the minimum and any earlier inward crossing of max(Rᵢ + Rⱼ, stop distance). Bisection stops at a bracket width of 10⁻¹⁴ yr, clock precision or 48 iterations. The earliest stop wins. The reported minimum includes endpoints and excludes all later motion. Multiple extrema in one step and near tangencies can escape detection. Lab has no regularisation, merger or escape prescription.
+- The adaptive solver checks all pairs including the host at each accepted step. A negative to nonnegative change in r·Δv brackets a minimum. Lab bisects and reintegrates from the left endpoint to locate the minimum and any earlier inward crossing of max(Rᵢ + Rⱼ, stop distance). Bisection stops at a bracket width of 10⁻¹⁴ yr, clock precision or 48 iterations. The earliest stop wins. The reported minimum includes endpoints and excludes all later motion. Multiple extrema in one step and near tangencies can escape detection. The orbital workspace has no regularisation, merger or escape prescription.
 - Independent workers compare h and h/2. For adaptive runs these are caps and the second worker also divides ε by ten. Lab compares host-relative planet positions only at identical sample times. The **Numerical checks** panel also compares each run at its own stop or closest approach. The JSON field `summary.eventDifference` holds absolute differences in time, separation and relative speed when the event type and pair agree. It cannot identify whether two minima belong to the same orbital passage.
 - The regular grid includes at most 1,801 samples. Short adaptive runs retain additional internal steps. Lab includes the closest and stopping states, which can differ in time between runs. Sparse playback can alias motion even when integration resolves it.
 - Peak energy and angular momentum residuals are maxima over saved base samples of |E − E₀ − W|/|E₀| and ‖L − L₀ − J‖/‖L₀‖. The plotted energy residual retains its sign. External work W and angular impulse J vanish for gravity alone.
@@ -63,6 +69,8 @@ A checkpoint replaces these rows with the base solution at the cursor and record
 The series CSV contains both resolutions, inertial vectors, astrocentric elements, force settings, energy, angular momentum and external contributions. For adaptive output, `dt_yr` stays blank, `step` identifies the enclosing accepted step and `step_cap_yr` gives the maximum requested step. Join runs by `run_yr` for common samples. Use `closest` and `stop` to find the events in each series. The grid CSV gives pixel-centre coordinates, epoch, field ratio and backend. Save the checkpoint at that epoch alongside the grid.
 
 ## Validation
+
+[Disk validation](docs/disk.md#direct-checks) covers the full initial population, drag, collisions and stellar removal. The results below refer to the orbital workspace.
 
 [The reference test](tests/reference.py) sends identical initial Cartesian states to the release WebAssembly and REBOUND 4.6.0 IAS15 with ε = 10⁻¹¹. It compares every hundredth saved frame and the endpoint. At 256 requested steps per shortest period, the maximum sampled planet–host position errors against IAS15 are approximately
 

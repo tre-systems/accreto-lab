@@ -2,11 +2,11 @@
 //! This sample is independent of the giant migration controls.
 use wasm_bindgen::prelude::*;
 
-struct Pcg(u64);
+pub(crate) struct Pcg(u64);
 
 impl Pcg {
     // PCG XSH RR 64/32, stream 54. The open interval keeps log(u) finite.
-    fn new(seed: u32) -> Self {
+    pub(crate) fn new(seed: u32) -> Self {
         let mut rng = Self(109 + u64::from(seed));
         rng.word();
         rng
@@ -19,7 +19,7 @@ impl Pcg {
         x.rotate_right((old >> 59) as u32)
     }
 
-    fn uniform(&mut self) -> f64 {
+    pub(crate) fn uniform(&mut self) -> f64 {
         (f64::from(self.word()) + 0.5) / 4294967296.
     }
     fn rayleigh(&mut self, rms: f64) -> f64 {

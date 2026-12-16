@@ -6,7 +6,9 @@ use wasm_bindgen::prelude::*;
 
 mod adaptive;
 mod disk;
+mod growth;
 mod migration;
+mod solids;
 
 const G: f64 = TAU * TAU;
 

@@ -1288,3 +1288,33 @@ details label {
     font-size: 11px;
   }
 }
+#studyLink {
+  font-size: 13px;
+  text-decoration: none;
+  color: var(--accent);
+  margin-left: 12px;
+}
+#evolveSeed {
+  display: block;
+  margin-top: 10px;
+}
+@media (max-width: 760px) {
+  header:has(#studyLink) {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 7px;
+    height: auto;
+    padding-block: 8px;
+  }
+  #studyLink {
+    justify-self: end;
+    margin: 0;
+  }
+  header:has(#studyLink) nav {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+  header:has(#studyLink) nav button {
+    flex: 1;
+  }
+}

@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Disk evolution · Accreto Lab</title>
+    <link rel="icon" href="./logo.svg" />
+    <link rel="stylesheet" href="./style.css" />
+    <link rel="stylesheet" href="./evolution.css" />
+    <script type="module" src="./evolution.js"></script>
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="./"
+        ><img src="./logo.svg" width="37" height="37" alt="" />Accreto <span>Lab</span></a
+      >
+      <a href="./">← Orbital dynamics</a>
+    </header>
+    <main>
+      <div class="bar">
+        <div>
+          <h1>Disk evolution</h1>
+          <span id="sourceTag">Fogg–Nelson · 2005</span>
+        </div>
+        <a href="https://arxiv.org/pdf/astro-ph/0507180#page=6" target="_blank" rel="noopener"
+          >Read Table 2 ↗</a
+        >
+      </div>
+      <p id="intro">
+        How much solid material survives before the giant arrives? Start with 75 protoplanets and 4,728
+        super-planetesimals totalling 24.81 M⊕ around a solar-mass star.
+      </p>
+      <div class="study">
+        <aside class="panel">
+          <h2>Experiment</h2>
+          <form id="configure">
+            <fieldset id="controls">
+              <label for="method">Evolution model</label>
+              <select id="method">
+                <option value="rates">Statistical · all five epochs</option>
+                <option value="direct">Direct N-body · orbital time</option>
+              </select>
+              <p id="hint"></p>
+              <label for="seed">Table 1 seed · PCG32</label>
+              <input id="seed" type="number" min="0" max="4294967295" step="1" value="2005" required />
+              <div id="rates">
+                <label for="interval">Update interval (yr)</label>
+                <select id="interval">
+                  <option>1000</option>
+                  <option selected>500</option>
+                  <option>250</option>
+                  <option>125</option>
+                </select>
+              </div>
+              <div id="direct" hidden>
+                <label for="target">End epoch (yr from disk start)</label>
+                <input
+                  id="target"
+                  type="number"
+                  min="0.000001"
+                  step="any"
+                  max="3000000"
+                  value="1"
+                  required
+                />
+                <label for="days">Maximum step (days)</label>
+                <select id="days">
+                  <option>8</option>
+                  <option>4</option>
+                  <option>2</option>
+                  <option>1</option>
+                  <option>0.5</option>
+                  <option>0.25</option>
+                  <option>0.125</option>
+                </select>
+                <label class="check"><input type="checkbox" id="drag" checked />Gas drag</label>
+                <label class="check"
+                  ><input type="checkbox" id="accrete" checked />Inelastic mergers</label
+                >
+                <p>
+                  Material crossing 0.1 AU always joins the star. Save a checkpoint before leaving this
+                  page.
+                </p>
+              </div>
+              <button id="run" class="primary">Run comparison</button>
+            </fieldset>
+            <button id="pause" type="button" hidden>Pause and keep state</button>
+            <button id="load" type="button">Open direct checkpoint</button>
+            <input id="file" type="file" accept=".json,application/json" hidden />
+            <button id="reset" type="button" hidden>Return to initial disk</button>
+          </form>
+        </aside>
+        <section class="panel chart">
+          <div class="viewbar">
+            <h2 id="chartTitle">Growth across the disk</h2>
+            <span id="status" role="status">Ready</span>
+          </div>
+          <div class="body">
+            <p id="context"></p>
+            <p id="warning" role="alert" hidden></p>
+            <progress id="progress" value="0" max="1" hidden></progress>
+            <div id="summary"></div>
+            <canvas
+              id="plot"
+              width="1500"
+              height="510"
+              aria-label="Protoplanet masses by semi-major axis. Colour indicates starting zone."
+            ></canvas>
+            <div class="key">
+              <span>● Rocky origin</span><span>● Icy origin</span><span>○ Initial mass</span>
+            </div>
+            <p id="ledger"></p>
+            <div class="actions">
+              <button id="saveResults" disabled>Comparison · CSV</button>
+              <button id="saveState" disabled>Results · JSON</button>
+              <button id="saveEvents" disabled>Transfers · CSV</button>
+            </div>
+          </div>
+        </section>
+      </div>
+      <section class="panel comparison">
+        <div class="viewbar">
+          <h2>Table 2 comparison</h2>
+          <label class="check"><input id="differences" type="checkbox" />Show Lab − paper</label>
+        </div>
+        <div class="body">
+          <p id="qualification"></p>
+          <div
+            class="wide"
+            tabindex="0"
+            aria-label="Comparison table, scroll horizontally on a narrow screen"
+          >
+            <table>
+              <thead>
+                <tr>
+                  <th>Scenario</th>
+                  <th>Age (Myr)</th>
+                  <th>Source</th>
+                  <th>Solids (M⊕)</th>
+                  <th>Largest (M⊕)</th>
+                  <th>Protoplanets</th>
+                  <th>Super-planetesimals</th>
+                  <th>f<sub>proto</sub></th>
+                </tr>
+              </thead>
+              <tbody id="results"></tbody>
+            </table>
+          </div>
+          <p>
+            f<sub>proto</sub> is the fraction of remaining solid mass in protoplanets. Dashes indicate
+            epochs the selected calculation has yet to reach. Each row samples one evolving disk at that
+            age. The paper's initial orbital phases are unknown.
+          </p>
+        </div>
+      </section>
+      <details class="panel notes">
+        <summary>Methods, assumptions and numerical limits</summary>
+        <h3>Initial conditions</h3>
+        <p>
+          The Table 1 zone counts sum to 4,728 super-planetesimals, although the printed total is 4,278.
+          The zone counts reproduce the stated masses. Each seed draws a new disk.
+          <a href="https://arxiv.org/pdf/astro-ph/0507180#page=5">Fogg &amp; Nelson, section 2.3 ↗</a>
+        </p>
+        <h3>Direct integration</h3>
+        <p>
+          Rust f64 steps every orbit with Kepler drifts, gravity kicks and quadratic drag. Protoplanets
+          interact with all bodies. Super-planetesimals feel no mutual gravity and cannot merge with one
+          another. Gas follows equations 3–4 and 8–9 with a physical planetesimal radius of 10 km.
+          Mergers conserve mass and linear momentum. The code locates first contact within the step and
+          adds volumes using 3 and 2 g/cm³ for rocky and icy material. The host absorbs material at 0.1
+          AU. There is no outer removal rule.
+        </p>
+        <p>
+          The step shrinks for encounters. This solver differs from Mercury 6. Repeat with a smaller cap
+          and multiple seeds. Short REBOUND comparisons test the force and contact implementations.
+          Long-term scattering statistics remain unverified.
+        </p>
+        <h3>Statistical calculation</h3>
+        <p>
+          Growth rates and aerodynamic drift follow
+          <a href="https://arxiv.org/pdf/astro-ph/0303269#page=5">Thommes, Duncan &amp; Levison (2003)</a
+          >. Each of the 75 protoplanets occupies a fixed annulus. Planetesimal packets drift, enter
+          feeding zones and are captured probabilistically or lost to the star. The stellar mass stays
+          fixed in the rates. The model omits scattering, embryo mergers and orbital phase. Statistical
+          time is elapsed model time. No orbits are integrated. This approximation has no REBOUND
+          validation.
+        </p>
+        <p>
+          <a href="https://github.com/tre-systems/accreto-lab/blob/main/docs/disk.md"
+            >Equations, validation and benchmark results ↗</a
+          >
+        </p>
+      </details>
+      <footer>
+        <span>Rust · WebAssembly · f64</span
+        ><a href="https://github.com/tre-systems/accreto-lab">Source <span id="revision"></span> ↗</a>
+      </footer>
+    </main>
+  </body>
+</html>

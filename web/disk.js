@@ -84,6 +84,8 @@ function generate() {
     Math.sqrt(i2 / n).toPrecision(5) +
     ' rad';
   $('saveDisk').disabled = false;
+  $('evolveSeed').href = './evolution.html?seed=' + seed;
+  $('evolveSeed').hidden = false;
   $('saveDisk').onclick = () => save('disk-' + seed + '.csv', csv, 'text/csv');
 }
 
@@ -92,6 +94,7 @@ export async function previewDisk() {
   $('diskPreview').showModal();
   $('seed').oninput = () => {
     $('saveDisk').disabled = true;
+    $('evolveSeed').hidden = true;
   };
   $('redraw').onclick = generate;
   generate();

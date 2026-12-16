@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "build": "wasm-pack build --release --target web --out-dir target/pkg --out-name lab --locked && node scripts/build.mjs",
-    "test": "cargo test --release --locked && node --test tests/*.test.mjs && uv run tests/reference.py && uv run tests/encounters.py && uv run tests/migration.py",
+    "test": "cargo test --release --locked && node --test tests/*.test.mjs && uv run tests/reference.py && uv run tests/encounters.py && uv run tests/migration.py && uv run tests/solids.py",
+    "table2": "node scripts/table2.mjs",
     "serve": "uv run python -m http.server 8789 --bind 127.0.0.1 --directory dist",
     "dev": "npm run build && npm run serve"
   }

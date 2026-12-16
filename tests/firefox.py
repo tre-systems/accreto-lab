@@ -344,6 +344,67 @@ def check(driver, url, directory, gpu, long_run):
     print(
         "Type II controls, cancellation, energy accounting and force metadata passed."
     )
+    click("studyLink")
+    wait.until(lambda _: element("status").text == "Complete")
+    assert "Statistical growth" in element("chartTitle").text
+    assert "no orbits integrated" in element("context").text
+    assert "23.93" in element("summary").text
+    assert len(driver.find_elements(By.CSS_SELECTOR, "#results tr")) == 10
+    click("differences")
+    assert "+9.33" in element("results").text
+    with collect("saveResults", "table2.csv").open() as source:
+        comparison = list(csv.DictReader(source))
+    assert len(comparison) == 6 and comparison[-1]["scenario"] == "V"
+    assert comparison[0]["delta_solid_ME"] == ""
+    assert abs(float(comparison[-1]["delta_solid_ME"]) - 9.33) < 1e-8
+    with collect("saveEvents", "disk-transfers.csv").open() as source:
+        log = list(csv.DictReader(source))
+    assert len(log) == 4446 and len({row["absorbed_id"] for row in log}) == 4446
+    assert (
+        abs(
+            sum(float(row["mass_ME"]) for row in log if row["receiver_id"] == "0")
+            - 0.88
+        )
+        < 1e-8
+    )
+    for width in (320, 390, 768, 960, 1330):
+        viewport(width)
+        wait.until(lambda _: driver.execute_script("return innerWidth") == width)
+        assert driver.execute_script(
+            "return document.documentElement.scrollWidth<=document.documentElement.clientWidth"
+        )
+    choose("method", "direct")
+    change("target", 0.05)
+    click("run")
+    wait.until(lambda _: element("status").text == "Complete")
+    assert "0.05 orbital yr" in element("context").text
+    assert "4,728" in element("ledger").text
+    assert "—" in element("results").text
+    cp = collect("saveState", "disk-checkpoint.json")
+    state = json.loads(cp.read_text())
+    assert len(state["rows"]) == 48030 and state["snapshot"]["years"] == 0.05
+    click("reset")
+    element("file").send_keys(str(cp))
+    wait.until(lambda _: element("status").text == "Checkpoint loaded")
+    assert not element("drag").is_enabled()
+    change("target", 5)
+    click("run")
+    wait.until(lambda _: "Running" in element("status").text)
+    click("pause")
+    wait.until(lambda _: element("status").text == "Paused")
+    saved = json.loads(collect("saveState", "disk-checkpoint.json").read_text())
+    assert 0.05 <= saved["snapshot"]["years"] < 5
+    assert saved["history"][0]["years"] == 0
+    click("reset")
+    state["rows"][2] *= 2
+    bad = directory / "invalid.json"
+    bad.write_text(json.dumps(state))
+    element("file").send_keys(str(bad))
+    wait.until(lambda _: element("warning").is_displayed())
+    assert element("status").text == "Ready"
+    print(
+        "Table 2, signed differences, event ledger, direct integration, checkpoint, pause and invalid data passed."
+    )
     assert not errors, errors
     print(
         "Playback, editing, comparison, exports, restart provenance and viewport checks passed."

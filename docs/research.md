@@ -43,7 +43,7 @@ The [disk generator](../src/disk.rs) draws a realization of the distributions in
 
 **Count discrepancy.** The paper gives 4,278 super-planetesimals in total. Its zone counts sum to 4,728 and reproduce the tabulated masses. Lab uses the zone counts, giving 4,803 bodies and 24.81 M⊕. The seed generates fresh orbital elements. The original phases are unknown.
 
-The disk preview is export-only. The [five scenarios](https://arxiv.org/pdf/astro-ph/0507180#page=6) require 0.1, 0.25, 0.5, 1 and 3 Myr of disk evolution before the giant enters. Lab does not yet model the gas drag, class-dependent interactions, mass transfer, removal rules or continued evolution needed for those experiments. Table 2 provides comparison targets for the pre-migration mass, body counts, largest object and protoplanet fraction.
+[Disk evolution](disk.md) computes gravity, drag and accretion before the giant enters. It separately estimates growth in fixed annuli for comparison with the [five scenarios](https://arxiv.org/pdf/astro-ph/0507180#page=6). The five Table 2 ages are 0.1, 0.25, 0.5, 1 and 3 Myr. The [statistical results](table2.csv) quantify the discrepancy with the paper. The giant migration controls remain independent of these disks.
 
 ## Comparable tools
 
