@@ -1,0 +1,529 @@
+import { presets, synthetic, fromAccreto, plan, maxOffset, EARTH } from './model.js';
+import { drawOrbits, plot, color } from './plots.js';
+import { createField } from './field.js';
+import { saveGrid, saveSeries, saveState, readFile } from './io.js';
+import revision from './revision.js';
+
+const $ = (id) => document.getElementById(id);
+const icons = {
+  book: 'M12 6Q7 3 2 5V19Q7 17 12 20Q17 17 22 19V5Q17 3 12 6V20',
+  up: 'M4 15V20H20V15M12 15V3M6 9L12 3L18 9',
+  down: 'M4 15V20H20V15M12 3V15M6 9L12 15L18 9',
+  settings: 'M3 6H7M11 6H21M3 12H14M18 12H21M3 18H7M11 18H21M7 4V8H11V4ZM14 10V14H18V10ZM7 16V20H11V16Z',
+  orbit:
+    'M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12M2 19C-2 14 17 1 22 5C26 10 7 23 2 19M13 12A1 1 0 1 1 11 12A1 1 0 1 1 13 12',
+  chart: 'M3 3V21H21M6 15L11 9L15 13L21 5',
+  fit: 'M3 9V3H9M15 3H21V9M21 15V21H15M9 21H3V15',
+  play: 'M6 4L19 12L6 20Z',
+  run: 'M6 4L19 12L6 20Z',
+  pause: 'M6 5H10V19H6ZM14 5H18V19H14Z',
+  rewind: 'M5 5V19M19 5L8 12L19 19Z',
+  edit: 'M4 16L16 4L20 8L8 20L3 21ZM13 7L17 11',
+  star: 'M17 12A5 5 0 1 1 7 12A5 5 0 1 1 17 12M12 2V4M12 20V22M2 12H4M20 12H22M5 5L6 6M18 18L19 19M5 19L6 18M18 6L19 5',
+};
+function icon(name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(svg.namespaceURI, 'path');
+  path.setAttribute('d', icons[name]);
+  path.setAttribute('fill', ['play', 'run', 'pause'].includes(name) ? 'currentColor' : 'none');
+  path.setAttribute('stroke', 'currentColor');
+  path.setAttribute('stroke-width', '1.7');
+  path.setAttribute('stroke-linecap', 'round');
+  path.setAttribute('stroke-linejoin', 'round');
+  svg.append(path);
+  return svg;
+}
+document.querySelectorAll('[data-icon]').forEach((el) => el.replaceWith(icon(el.dataset.icon)));
+$('revision').textContent = revision.slice(0, 7);
+const num = (x) => Number(x.toPrecision(5)).toString();
+const exp = (x) => x.toExponential(2).replace('e-', 'e−');
+const unit = (value) => Number(value.toPrecision(4)).toString();
+const active = () => current.frames[frameIndex];
+let current,
+  frameIndex = 0,
+  selected = 1,
+  radius = 1,
+  geometry,
+  fieldResult;
+let elements = presets.warm,
+  setup = synthetic(elements),
+  workers = [],
+  playing = false,
+  statusText = '';
+const fieldReady = createField();
+const transforms = {};
+function warn(message = '') {
+  $('notice').textContent = message;
+  $('notice').hidden = !message;
+}
+function status(message, busy = false) {
+  $('status').classList.toggle('busy', busy);
+  $('status').textContent = message;
+}
+function lock(busy) {
+  $('config').disabled = busy;
+  for (const id of ['play', 'scrub', 'rewind', 'quantity', 'planet', 'field'])
+    $(id).disabled = busy || !current;
+  $('cancel').hidden = !busy;
+  $('run').hidden = busy;
+  $('import').disabled = busy;
+  $('export').disabled = busy || !current;
+}
+function stopWorkers() {
+  workers.forEach((worker) => worker.terminate());
+  workers = [];
+  lock(false);
+}
+function task(state, settings, factor) {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+    workers.push(worker);
+    worker.onmessage = ({ data }) => {
+      if (data.error) reject(new Error(data.error));
+      else if (data.frames) resolve(data.frames);
+      else if (factor === 1) status('Integrating · ' + Math.floor(100 * data.progress) + '%', true);
+    };
+    worker.onerror = (e) => reject(new Error(e.message || 'Could not load the integration worker.'));
+    worker.postMessage({ state, settings, factor });
+  });
+}
+function populate(state, initial) {
+  setup = state;
+  elements = initial;
+  $('preset').value = activePreset();
+  $('host').replaceChildren(icon('star'), 'Host · ' + num(state.rows[0][0]) + ' M☉');
+  $('bodies').replaceChildren();
+  const s = state.source;
+  $('provenance').hidden = s.kind !== 'accreto' && state.epoch === 0;
+  $('provenance').textContent =
+    (s.kind === 'accreto'
+      ? 'Seed ' +
+        s.seed +
+        ' · ' +
+        s.profile +
+        '. Accelerated disk age ' +
+        num(s.age_myr) +
+        ' Myr, only ' +
+        num(s.orbital_years) +
+        ' orbital yr integrated. Cut ≥ 0.12 M⊕ removes ' +
+        s.omitted +
+        ' bodies (' +
+        num(s.omittedME) +
+        ' M⊕) and their gravity. '
+      : '') + (state.epoch ? 'Restart from Lab year ' + num(state.epoch) + '.' : '');
+  $('edit').hidden = !initial;
+}
+function table(state, frame) {
+  $('bodies').replaceChildren();
+  frame.bodies.slice(1).forEach((b, j) => {
+    const row = $('bodies').insertRow();
+    const cell = row.insertCell();
+    const marker = document.createElement('span');
+    marker.className = 'dot';
+    marker.style.background = color(j + 1);
+    cell.append(marker, state.names[j + 1]);
+    cell.title = state.names[j + 1];
+    for (const n of [b.row[0] / (state.source.earth_solar ?? EARTH), b.a, b.e])
+      row.insertCell().textContent = unit(n);
+  });
+}
+function metric(label, value) {
+  const dt = document.createElement('dt'),
+    dd = document.createElement('dd');
+  dt.textContent = label;
+  dd.textContent = value;
+  $('metrics').append(dt, dd);
+}
+function describe() {
+  const { state, frames, settings, fine, summary } = current;
+  $('title').textContent = state.name;
+  $('sourceTag').textContent = state.epoch
+    ? 'Checkpoint'
+    : state.source.kind === 'synthetic'
+      ? 'Synthetic'
+      : 'Gas cutoff';
+  $('planet').replaceChildren(...state.names.slice(1).map((name, j) => new Option(name, j + 1)));
+  $('scrub').max = frames.length - 1;
+  const samplesPerOrbit = settings.period / (settings.h * settings.stride);
+  $('sampling').hidden = samplesPerOrbit >= 12;
+  $('sampling').textContent =
+    'Sparse playback · ' +
+    unit(samplesPerOrbit) +
+    ' samples per shortest initial orbit. Apparent motion can alias.';
+  $('step').textContent =
+    settings.steps.toLocaleString('en-GB') +
+    ' base steps · ' +
+    frames.length.toLocaleString('en-GB') +
+    ' samples · Δt = ' +
+    num(settings.h) +
+    ' yr';
+  $('metrics').replaceChildren();
+  metric('Integrated time', num(settings.years) + ' yr');
+  metric('Peak |ΔE| / |E₀|', exp(summary.energy));
+  metric('Peak |ΔL| / |L₀|', exp(summary.angular));
+  if (fine) metric('Peak |Δr| at h vs h/2', exp(summary.position) + ' AU');
+  $('fineLegend').hidden = !fine;
+  table(state, frames[0]);
+}
+async function run(state = setup, initial = elements) {
+  pause();
+  warn();
+  const started = performance.now();
+  try {
+    const settings = plan(state, $('years').valueAsNumber, $('resolution').valueAsNumber);
+    lock(true);
+    status('Integrating…', true);
+    const [frames, fine] = await Promise.all([
+      task(state, settings, 1),
+      $('refine').checked ? task(state, settings, 2) : null,
+    ]);
+    const summary = {
+      energy: Math.max(...frames.map((f) => Math.abs(f.dE))),
+      angular: Math.max(...frames.map((f) => f.dL)),
+      position: fine ? maxOffset(frames, fine) : null,
+    };
+    current = { state, settings, frames, fine, summary };
+    populate(state, initial);
+    selected = 1;
+    frameIndex = frames.length - 1;
+    describe();
+    fit();
+    statusText =
+      'Completed · ' +
+      num(settings.years) +
+      ' yr integrated · ' +
+      Math.round(performance.now() - started) +
+      ' ms';
+    status(statusText);
+    if (summary.energy > 1e-4)
+      warn('Large energy error. Increase the steps per orbit and check agreement.');
+    else if (frames.some((f) => f.bodies.some((b) => b.e >= 1)))
+      warn('An osculating orbit reaches e ≥ 1. Unbound paths have no ellipse on the map.');
+  } catch (error) {
+    if (current) $('preset').value = activePreset();
+    status(current ? 'Previous result displayed' : 'Run stopped');
+    warn('Run stopped. ' + error.message);
+  } finally {
+    stopWorkers();
+  }
+}
+function activePreset() {
+  return (
+    Object.keys(presets).find((k) => presets[k] === elements) ??
+    (setup?.source.kind === 'accreto' && !setup.epoch && setup.name === 'Accreto 183000265'
+      ? 'accreto'
+      : 'custom')
+  );
+}
+$('experiment').onsubmit = (e) => {
+  e.preventDefault();
+  run();
+};
+$('cancel').onclick = () => {
+  stopWorkers();
+  $('preset').value = activePreset();
+  status(current ? statusText : 'Cancelled');
+};
+$('preset').onchange = async (e) => {
+  const key = e.target.value;
+  try {
+    if (key === 'accreto') {
+      $('config').disabled = true;
+      const state = fromAccreto(await (await fetch('./cutoff.json')).json());
+      $('years').value = 2;
+      run(state, null);
+    } else if (presets[key]) {
+      $('years').value = 24;
+      run(synthetic(presets[key]), presets[key]);
+    }
+  } catch (error) {
+    lock(false);
+    $('preset').value = activePreset();
+    warn(error.message);
+  }
+};
+function fit() {
+  if (!current) return;
+  radius = Math.max(...current.frames[0].bodies.slice(1).map((b) => b.a * (1 + b.e))) * 1.03;
+  draw();
+}
+function zoom(multiplier) {
+  if (!current) return;
+  radius = Math.min(1e9, Math.max(1e-9, radius * multiplier));
+  draw();
+}
+$('zoomIn').onclick = () => zoom(0.7);
+$('zoomOut').onclick = () => zoom(1 / 0.7);
+$('fit').onclick = fit;
+let pending,
+  computing = false;
+function updateField() {
+  fieldResult = null;
+  $('saveField').disabled = true;
+  $('heat').hidden = $('scale').hidden = $('engine').hidden = !$('field').checked;
+  pending = $('field').checked ? { ...geometry, frame: active() } : null;
+  if (!computing && pending) renderField();
+}
+async function renderField() {
+  computing = true;
+  try {
+    const compute = await fieldReady;
+    while (pending) {
+      const { frame, w, h, scale } = pending;
+      pending = null;
+      const result = await compute(frame.bodies, w, h, scale);
+      if (
+        frame !== active() ||
+        scale !== geometry.scale ||
+        w !== geometry.w ||
+        h !== geometry.h ||
+        !$('field').checked
+      )
+        continue;
+      fieldResult = result;
+      $('saveField').disabled = false;
+      const canvas = $('heat');
+      canvas.width = result.w;
+      canvas.height = result.h;
+      canvas.style.height = result.h * result.au * scale + 'px';
+      canvas.style.top = (h - result.h * result.au * scale) / 2 + 'px';
+      canvas.getContext('2d').putImageData(result.image, 0, 0);
+      $('engine').textContent = result.backend;
+    }
+  } catch (error) {
+    $('field').checked = false;
+    updateField();
+    warn('Field unavailable. ' + error.message);
+  } finally {
+    computing = false;
+  }
+}
+function draw() {
+  if (!current) return;
+  const { state, frames, fine, settings } = current,
+    frame = active();
+  $('scrub').value = frameIndex;
+  $('clock').textContent = num(frame.time) + ' / ' + num(settings.years) + ' yr';
+  $('clock').title = 'Elapsed ' + frame.time + ' yr · step ' + frame.step;
+  const b = frame.bodies[selected],
+    key = $('quantity').value;
+  for (const [id, value] of [
+    ['axis', b.a],
+    ['ecc', b.e],
+    ['inc', b.i],
+  ])
+    $(id).textContent = unit(value);
+  geometry = drawOrbits($('orbits'), frame, state.names, selected, radius);
+  updateField();
+  transforms.history = plot(
+    $('history'),
+    frames,
+    fine,
+    frameIndex,
+    (f) => f.bodies[selected][key],
+    color(selected),
+  );
+  transforms.energy = plot($('energy'), frames, fine, frameIndex, (f) => f.dE, '#6fe2cc');
+}
+$('planet').onchange = () => {
+  selected = Number($('planet').value);
+  draw();
+};
+$('quantity').onchange = draw;
+$('field').onchange = () => {
+  if (current) updateField();
+};
+$('orbits').onclick = (e) => {
+  const point = geometry?.hits.find((p) => Math.hypot(p.x - e.offsetX, p.y - e.offsetY) < 17);
+  if (point) {
+    selected = point.id;
+    $('planet').value = selected;
+    draw();
+  }
+};
+$('orbits').onpointermove = (e) => {
+  if (!geometry) return;
+  const { w, h, scale } = geometry;
+  const x = (e.offsetX - w / 2) / scale,
+    y = (h / 2 - e.offsetY) / scale;
+  let text = '(' + unit(x) + ', ' + unit(y) + ') AU';
+  if (fieldResult) {
+    const f = fieldResult;
+    const k = Math.floor(x / f.au + f.w / 2) + f.w * Math.floor(f.h / 2 - y / f.au);
+    if (Number.isFinite(f.values[k])) text += ' · ' + exp(f.values[k]);
+  }
+  $('pointer').hidden = false;
+  $('pointer').textContent = text;
+};
+$('orbits').onpointerleave = () => {
+  $('pointer').hidden = true;
+};
+new ResizeObserver(draw).observe($('map'));
+function seek(index) {
+  if (current && frameIndex !== index) {
+    frameIndex = index;
+    draw();
+  }
+}
+function frameAt(t) {
+  const {
+    frames,
+    settings: { h, stride },
+  } = current;
+  const i = Math.min(frames.length - 2, Math.floor(t / (h * stride)));
+  return t - frames[i].time < frames[i + 1].time - t ? i : i + 1;
+}
+for (const id of ['history', 'energy']) {
+  $(id).onclick = (e) => {
+    if (!current) return;
+    pause();
+    seek(
+      frameAt(transforms[id](e.offsetX / $(id).getBoundingClientRect().width) * current.settings.years),
+    );
+  };
+}
+let animation;
+function pause() {
+  playing = false;
+  cancelAnimationFrame(animation);
+  $('play').replaceChildren(icon('play'));
+  $('play').ariaLabel = 'Play';
+}
+$('rewind').onclick = () => {
+  pause();
+  seek(0);
+};
+$('scrub').oninput = () => {
+  pause();
+  seek(+$('scrub').value);
+};
+$('play').onclick = () => {
+  if (!current || playing) return pause();
+  if (frameIndex === current.frames.length - 1) seek(0);
+  playing = true;
+  $('play').replaceChildren(icon('pause'));
+  $('play').ariaLabel = 'Pause';
+  let last = performance.now(),
+    t = active().time;
+  const tick = (now) => {
+    t += (Math.max(0, now - last) / 1000) * Number($('speed').value);
+    last = now;
+    if (!computing || t >= current.settings.years) seek(frameAt(t));
+    if (t >= current.settings.years) pause();
+    else animation = requestAnimationFrame(tick);
+  };
+  animation = requestAnimationFrame(tick);
+};
+document
+  .querySelectorAll('.close')
+  .forEach((btn) => (btn.onclick = () => btn.closest('dialog').close()));
+$('methods').onclick = () => {
+  pause();
+  $('guide').showModal();
+};
+$('export').onclick = () => {
+  pause();
+  $('snapshotInfo').textContent =
+    'Base state at Lab epoch ' +
+    num(current.state.epoch + active().time) +
+    ' yr. Includes both source clocks for Accreto states.';
+  $('saveField').disabled = !fieldResult;
+  $('exports').showModal();
+};
+$('saveRun').onclick = () => saveState(current);
+$('saveFrame').onclick = () => saveState(current, frameIndex);
+$('saveData').onclick = () => saveSeries(current);
+$('saveField').onclick = () => saveGrid(fieldResult, current.state.epoch + active().time);
+function loadState(state, settings) {
+  $('years').value = settings?.years ?? 2;
+  $('resolution').value = settings?.resolution ?? 256;
+  $('refine').checked = settings?.compare ?? true;
+  run(state, null);
+}
+function choose(states) {
+  $('choices').replaceChildren(
+    ...states.map((state) => {
+      const button = document.createElement('button');
+      button.textContent =
+        state.name + ' · ' + state.source.profile + ' · ' + num(state.source.age_myr) + ' Myr';
+      button.onclick = () => {
+        $('chooser').close();
+        loadState(state);
+      };
+      return button;
+    }),
+  );
+  $('chooser').showModal();
+}
+$('import').onclick = () => {
+  pause();
+  $('file').click();
+};
+$('file').onchange = async () => {
+  try {
+    await readFile($('file').files[0], choose, loadState);
+  } catch (error) {
+    warn('Import failed. ' + error.message);
+  }
+  $('file').value = '';
+};
+function addRow(row) {
+  const tr = $('rows').insertRow();
+  row.forEach((value, i) => {
+    const input = document.createElement('input');
+    input.required = true;
+    input.type = i ? 'number' : 'text';
+    input.step = 'any';
+    input.value = value;
+    input.setAttribute(
+      'aria-label',
+      [
+        'Name',
+        'Earth masses',
+        'Semi-major axis',
+        'Eccentricity',
+        'Inclination',
+        'Node',
+        'Argument of periapsis',
+        'True anomaly',
+      ][i],
+    );
+    tr.insertCell().append(input);
+  });
+  const remove = document.createElement('button');
+  remove.type = 'button';
+  remove.textContent = '×';
+  remove.ariaLabel = 'Remove body';
+  remove.onclick = () => tr.remove();
+  tr.insertCell().append(remove);
+}
+$('edit').onclick = () => {
+  pause();
+  $('editError').textContent = '';
+  $('star').value = elements.star;
+  $('rows').replaceChildren();
+  elements.planets.forEach(addRow);
+  $('bodyEditor').showModal();
+};
+$('add').onclick = () => addRow(['Body ' + ($('rows').rows.length + 1), 1, 2, 0, 0, 0, 0, 0]);
+$('editForm').onsubmit = (e) => {
+  e.preventDefault();
+  try {
+    const planets = [...$('rows').rows].map((tr) =>
+      [...tr.querySelectorAll('input')].map((input, i) =>
+        i ? input.valueAsNumber : input.value.trim(),
+      ),
+    );
+    const initial = { name: 'Custom system', star: $('star').valueAsNumber, planets };
+    const state = synthetic(initial);
+    plan(state, $('years').valueAsNumber, $('resolution').valueAsNumber);
+    $('bodyEditor').close();
+    run(state, initial);
+  } catch (error) {
+    $('editError').textContent = error.message;
+  }
+};
+populate(setup, elements);
+run();

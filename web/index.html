@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#0b1019" />
+    <title>Accreto Lab · Orbital dynamics</title>
+    <link rel="icon" href="./logo.svg" />
+    <link rel="stylesheet" href="./style.css" />
+    <script type="module" src="./app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <img src="./logo.svg" width="37" height="37" alt="" />Accreto <span>Lab</span>
+      </div>
+      <span class="section">Orbital dynamics</span>
+      <nav>
+        <button class="plain" id="methods"><i data-icon="book"></i>Methods</button>
+        <button id="import"><i data-icon="up"></i>Import</button>
+        <input id="file" type="file" accept=".json,application/json" hidden />
+        <button id="export" disabled><i data-icon="down"></i>Export</button>
+      </nav>
+    </header>
+    <main>
+      <div class="bar">
+        <div>
+          <h1 id="title">Warm Jupiter</h1>
+          <span id="sourceTag">Synthetic</span>
+        </div>
+        <div id="status" role="status">Preparing simulation…</div>
+      </div>
+      <p id="notice" role="alert" hidden></p>
+      <div class="layout">
+        <aside class="panel setup">
+          <h2><i data-icon="settings"></i>Experiment</h2>
+          <form id="experiment">
+            <fieldset id="config">
+              <label for="preset">Initial conditions</label>
+              <select id="preset">
+                <option value="warm">Warm Jupiter</option>
+                <option value="resonance">Near 3:2</option>
+                <option value="kepler">Kepler control</option>
+                <option value="accreto">Accreto 183000265</option>
+                <option value="custom" hidden>Custom state</option>
+              </select>
+              <div id="provenance" hidden></div>
+              <div id="host"></div>
+              <div class="scroll">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Body</th>
+                      <th>m (M⊕)</th>
+                      <th>a (AU)</th>
+                      <th>e</th>
+                    </tr>
+                  </thead>
+                  <tbody id="bodies"></tbody>
+                </table>
+              </div>
+              <button type="button" id="edit"><i data-icon="edit"></i>Edit bodies</button>
+              <hr />
+              <div class="method"><strong>Integration</strong><span>Yoshida 4</span></div>
+              <label for="years">Duration</label>
+              <div class="unit">
+                <input type="number" min="0.000000001" step="any" id="years" value="24" required /><span
+                  >yr</span
+                >
+              </div>
+              <label for="resolution">Steps per shortest initial orbit</label>
+              <input type="number" min="32" max="100000" step="1" id="resolution" value="256" required />
+              <label class="check"
+                ><input id="refine" type="checkbox" checked />Compare at half timestep</label
+              >
+              <button class="primary" id="run"><i data-icon="run"></i>Run experiment</button>
+            </fieldset>
+            <button type="button" id="cancel" hidden>Cancel run</button>
+          </form>
+        </aside>
+        <article class="panel view">
+          <div class="viewbar">
+            <h2><i data-icon="orbit"></i>Orbital plane</h2>
+            <label class="check"><input type="checkbox" id="field" checked />Perturbation field</label>
+          </div>
+          <div class="map" id="map">
+            <canvas id="heat" aria-hidden="true"></canvas>
+            <canvas
+              id="orbits"
+              aria-label="Host-centred XY projection of osculating orbits in AU"
+            ></canvas>
+            <span id="plane">XY · AU</span>
+            <div class="zoom">
+              <button id="zoomIn" aria-label="Zoom in" title="Zoom in">+</button>
+              <button id="zoomOut" aria-label="Zoom out" title="Zoom out">−</button>
+              <button id="fit" aria-label="Fit orbits" title="Fit orbits">
+                <i data-icon="fit"></i>
+              </button>
+            </div>
+            <div id="scale" title="Planetary differential acceleration divided by stellar acceleration">
+              <span>|δa| / |a★|</span><span>10⁻⁶</span><b></b><span>10⁻¹</span>
+            </div>
+            <div id="pointer" hidden></div>
+            <div id="engine"></div>
+          </div>
+          <div class="playback">
+            <p id="sampling" hidden></p>
+            <div><span>Playback</span><output id="clock"></output></div>
+            <div>
+              <button id="rewind" class="plain" aria-label="Return to start">
+                <i data-icon="rewind"></i>
+              </button>
+              <button id="play" aria-label="Play"><i data-icon="play"></i></button>
+              <input id="scrub" type="range" value="0" min="0" max="0" aria-label="Playback time" />
+              <select id="speed" aria-label="Playback speed">
+                <option value="0.0625">0.0625 yr/s</option>
+                <option value="0.25">0.25 yr/s</option>
+                <option value="1" selected>1 yr/s</option>
+                <option value="4">4 yr/s</option>
+                <option value="16">16 yr/s</option>
+              </select>
+            </div>
+          </div>
+        </article>
+        <aside class="panel diagnostics">
+          <h2><i data-icon="chart"></i>Diagnostics</h2>
+          <div class="readings">
+            <div class="between">
+              <label for="planet">Body</label
+              ><select id="planet"></select>
+            </div>
+            <div class="elements">
+              <div>a <small>AU</small><b id="axis"></b></div>
+              <div>e<b id="ecc"></b></div>
+              <div>i <small>deg</small><b id="inc"></b></div>
+            </div>
+            <div class="plotTitle">
+              <select id="quantity" aria-label="Orbital diagnostic">
+                <option value="e">Eccentricity</option>
+                <option value="a">Semi-major axis (AU)</option>
+                <option value="i">Inclination (°)</option>
+              </select>
+            </div>
+            <canvas id="history" aria-label="Selected orbital element over integrated time"></canvas>
+            <div class="plotTitle">Relative energy error <span>ΔE / |E₀|</span></div>
+            <canvas id="energy" aria-label="Signed relative energy error over integrated time"></canvas>
+            <div class="legend"><span>Base step</span><span id="fineLegend">Half step</span></div>
+            <hr />
+            <strong>Run summary</strong>
+            <dl id="metrics"></dl>
+          </div>
+        </aside>
+      </div>
+      <footer>
+        <span>Rust · WebAssembly · f64</span><span id="step"></span
+        ><a href="https://github.com/tre-systems/accreto-lab">Source <span id="revision"></span> ↗</a>
+      </footer>
+    </main>
+
+    <dialog id="bodyEditor">
+      <form id="editForm">
+        <div class="between">
+          <h2>Initial orbital elements</h2>
+          <button type="button" class="close" aria-label="Close">×</button>
+        </div>
+        <p>Astrocentric elements at t = 0. Angles are in degrees. The reference plane is XY.</p>
+        <label for="star">Host mass (M☉)</label
+        ><input id="star" type="number" min="0.000001" max="1000" step="any" required />
+        <div class="wide">
+          <table>
+            <thead>
+              <tr>
+                <th>Body</th>
+                <th>Mass (M⊕)</th>
+                <th>a (AU)</th>
+                <th>e</th>
+                <th>i</th>
+                <th>Node Ω</th>
+                <th>Periapsis ω</th>
+                <th>True ν</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+        <div class="between">
+          <button type="button" id="add">+ Add body</button
+          ><button class="primary">Apply &amp; run</button>
+        </div>
+        <p id="editError" role="alert"></p>
+      </form>
+    </dialog>
+    <dialog id="exports">
+      <div class="between">
+        <h2>Export data</h2>
+        <button class="close" aria-label="Close">×</button>
+      </div>
+      <p>All files are generated locally. JSON files can be imported back into Lab.</p>
+      <button id="saveRun">Experiment · JSON</button>
+      <p>Initial Cartesian state, provenance, method, step settings and comparison summary.</p>
+      <button id="saveFrame">Checkpoint · JSON</button>
+      <p id="snapshotInfo"></p>
+      <button id="saveData">Time series · CSV</button>
+      <p>
+        All sampled states, elements and conservation diagnostics for both resolutions when available.
+      </p>
+      <button id="saveField">Field grid · CSV</button>
+      <p>Current map coordinates and differential force ratios at pixel centres.</p>
+    </dialog>
+    <dialog id="guide">
+      <div class="between">
+        <h2>Methods &amp; limits</h2>
+        <button class="close" aria-label="Close">×</button>
+      </div>
+      <p>
+        Lab integrates isolated point masses with Newtonian gravity. The warm Jupiter is an illustrative
+        system inspired by <a href="https://arxiv.org/abs/0902.0052">Fogg &amp; Nelson</a>. It does not
+        reproduce a migration calculation. Only the Accreto example uses an imported formation state.
+      </p>
+      <h3>Time and coordinates</h3>
+      <p>
+        One year is the period of a massless particle at 1 AU around 1 M☉ (G = 4π²). Lab integrates in
+        the barycentric frame. Orbits show instantaneous astrocentric Kepler ellipses projected onto XY.
+        Markers are enlarged. Click a body or a chart to inspect it. Playback advances through recorded
+        samples, which can alias rapid orbits.
+      </p>
+      <h3>Accuracy</h3>
+      <p>
+        A fixed-step fourth-order Yoshida composition runs in double precision. The duration is divided
+        into whole steps using the shortest initial period. A second worker can repeat the integration
+        with twice as many steps. Peak position difference is the largest separation between matching
+        host-relative positions at common samples. Conservation errors are relative to the start of this
+        run.
+      </p>
+      <p>
+        Increase the resolution and compare again. A small energy error alone cannot establish orbital
+        accuracy or long-term stability. The solver rejects under-resolved approaches. It has no contact
+        detection, adaptive encounter solver, gas, migration, accretion or relativistic forces.
+      </p>
+      <h3>Perturbation field</h3>
+      <p>
+        The map shows the magnitude of planetary acceleration at each test point relative to the
+        acceleration of the host by those planets, divided by local stellar gravity. It includes the
+        indirect term. Colour saturates at the scale limits. The field is instantaneous and cannot
+        predict survival.
+      </p>
+      <p>
+        WebGPU evaluates the grid in f32. Lab compares 25 cells per frame with Rust f64 and uses the CPU
+        if unavailable or outside tolerance. Field values never feed back into the integration.
+      </p>
+      <h3>Import and restart</h3>
+      <p>
+        Open a Lab experiment or checkpoint, a single Accreto cutoff, or the
+        <a href="https://accreto.tre.systems/data/stability-states.json">stability archive</a>. Lab keeps
+        bodies ≥ 0.12 M⊕ at cutoff. The accelerated source clocks remain separate. Checkpoints restart
+        from the selected base sample and compute a new step from that state.
+      </p>
+      <a href="https://github.com/tre-systems/accreto-lab#validation">Validation &amp; references ↗</a>
+    </dialog>
+    <dialog id="chooser">
+      <div class="between">
+        <h2>Choose an Accreto cutoff</h2>
+        <button class="close" aria-label="Close">×</button>
+      </div>
+      <div id="choices"></div>
+    </dialog>
+  </body>
+</html>

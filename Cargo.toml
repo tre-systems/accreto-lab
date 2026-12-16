@@ -1,0 +1,22 @@
+[package]
+name = "accreto-lab"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Double-precision orbital dynamics for Accreto Lab"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+glam = "0.33"
+wasm-bindgen = "=0.2.122"
+
+[dev-dependencies]
+naga = { version = "29", features = ["wgsl-in"] }
+
+[profile.release]
+lto = "thin"
+
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = false
