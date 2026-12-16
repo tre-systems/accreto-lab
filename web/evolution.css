@@ -36,6 +36,7 @@ form,
   margin: 0;
 }
 #direct,
+#screening,
 #rates {
   display: flex;
   flex-direction: column;
@@ -58,6 +59,7 @@ p {
 }
 #run,
 #pause,
+#scenario,
 #load,
 #reset {
   width: 100%;

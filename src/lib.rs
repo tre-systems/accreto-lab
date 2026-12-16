@@ -8,7 +8,7 @@ mod adaptive;
 mod disk;
 mod growth;
 mod migration;
-mod solids;
+pub mod solids;
 
 const G: f64 = TAU * TAU;
 

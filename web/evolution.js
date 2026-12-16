@@ -1,6 +1,6 @@
 import { save } from './io.js';
 import revision from './revision.js';
-import { schema, reference, keys, units, differences, verifyCheckpoint } from './study.js';
+import { metadata, reference, keys, units, differences, verifyCheckpoint } from './study.js';
 
 const $ = (id) => document.getElementById(id);
 const fmt = (n, d = 5) => Number(n.toFixed(d)).toLocaleString('en-GB', { maximumFractionDigits: d });
@@ -18,6 +18,7 @@ function options() {
   const direct = $('method').value === 'direct';
   $('direct').hidden = $('target').disabled = !direct;
   $('rates').hidden = direct;
+  $('screening').hidden = $('solver').value !== 'hybrid';
   $('run').textContent = checkpoint
     ? 'Continue integration'
     : direct
@@ -26,9 +27,10 @@ function options() {
   $('hint').textContent = checkpoint
     ? 'Resuming at ' + fmt(checkpoint.history.at(-1).years) + ' yr. Choose a later end epoch.'
     : direct
-      ? 'Resolves individual orbits. Try one year first. A full Table 2 epoch can take days or longer.'
+      ? 'Integrates every orbit in double precision. Try one year first. Scenario I requires 100,000 years and a long run.'
       : 'Estimates drift and accretion over 3 Myr. Holds protoplanet orbits fixed. No orbital integration.';
-  for (const id of ['method', 'seed', 'days', 'drag', 'accrete']) $(id).disabled = !!checkpoint;
+  for (const id of ['method', 'seed', 'days', 'drag', 'accrete', 'solver'])
+    $(id).disabled = !!checkpoint;
   $('reset').hidden = !checkpoint;
 }
 function settings() {
@@ -38,13 +40,15 @@ function settings() {
   return {
     direct: true,
     seed,
+    solver: $('solver').value,
+    search: $('solver').value === 'hybrid' ? $('search').value : 'cpu',
     days: Number($('days').value),
     drag: $('drag').checked,
     accrete: $('accrete').checked,
   };
 }
 function lock(running) {
-  $('controls').disabled = $('load').disabled = running;
+  $('controls').disabled = $('scenario').disabled = $('load').disabled = running;
   $('pause').hidden = !running || !result?.settings.direct;
   $('pause').disabled = false;
   $('run').hidden = $('reset').hidden = running;
@@ -77,7 +81,7 @@ function compare() {
     );
   }
   $('qualification').textContent = result?.settings.direct
-    ? 'Only integrated states at the exact published ages appear here. No extrapolation.'
+    ? 'Only integrated states at the exact published ages appear here. A single seed cannot establish agreement for the population.'
     : 'These estimates use fixed protoplanet orbits. The protoplanet count stays at 75 by construction. Scattering and embryo mergers can change every column.';
 }
 
@@ -215,11 +219,26 @@ function render() {
     s.balance.toExponential(1) +
     ' M⊕ · ' +
     fmt(steps) +
-    ' steps' +
+    (cfg.solver === 'hybrid' ? ' steps excluding local substeps' : ' steps') +
     (direct && rate > 0 ? ' · ' + fmt(rate, 3) + ' yr/s' : '');
   if (direct)
     $('ledger').textContent +=
       ' · RMS e (protoplanets / packets) ' + fmt(s.coreE, 7) + ' / ' + fmt(s.packetE, 7);
+  const engine = result.search;
+  $('compute').hidden = !direct;
+  $('compute').textContent =
+    cfg.solver === 'hybrid'
+      ? 'Hybrid · f64 dynamics · ' +
+        (engine ? engine.backend + ' encounter search' : 'local encounters') +
+        (engine?.reason ? ' · ' + engine.reason : '') +
+        (engine?.gpuMs != null
+          ? ' · search timing ' + fmt(engine.cpuMs, 3) + ' ms CPU / ' + fmt(engine.gpuMs, 3) + ' ms GPU'
+          : '') +
+        (engine?.gpuSteps ? ' · ' + fmt(engine.gpuSteps) + ' GPU steps' : '')
+      : 'Shared adaptive steps · f64 dynamics';
+  if (result.source?.runtime === 'native Rust f64')
+    $('compute').textContent =
+      'Native Rust · f64 · hybrid · CPU encounter search. Continuing uses browser WebAssembly. Trajectories can diverge between builds.';
   $('saveState').textContent = direct ? 'Checkpoint · JSON' : 'Results · JSON';
   $('saveEvents').disabled = !!worker || !events.length;
 }
@@ -228,6 +247,8 @@ function resume(record) {
   checkpoint = record;
   $('method').value = 'direct';
   const { seed, days, drag, accrete } = record.settings;
+  $('solver').value = record.settings.solver ?? 'shared';
+  $('search').value = record.settings.search ?? 'auto';
   $('seed').value = seed;
   $('days').value = days;
   $('drag').checked = drag;
@@ -251,47 +272,12 @@ function run() {
   showError();
   const parent = checkpoint;
   const base = {
-    schema,
-    settings: cfg,
-    revision,
+    ...metadata(cfg, revision, target),
     previousRevision: parent?.revision,
-    model: cfg.direct
-      ? 'Fogg & Nelson (2005) pre-giant, Kepler split'
-      : 'Thommes et al. (2003) statistical approximation, fixed cores',
-    countBasis: 'Table 1 zones, 4728 super-planetesimals, printed total 4278',
-    columns: cfg.direct
-      ? [
-          'id',
-          'originClass',
-          'mass_ME',
-          'ice_ME',
-          'x_AU',
-          'y_AU',
-          'z_AU',
-          'vx_AU_yr',
-          'vy_AU_yr',
-          'vz_AU_yr',
-        ]
-      : ['id', 'originClass', 'mass_ME', 'ice_ME', 'a_AU'],
-    classes: ['rocky protoplanet', 'rocky packet', 'icy protoplanet', 'icy packet'],
-    eventColumns: cfg.direct
-      ? [
-          'yr',
-          'receiver_id',
-          'absorbed_id',
-          'mass_ME',
-          'remnant_ME',
-          'ice_ME',
-          'distance_AU',
-          'speed_AU_yr',
-        ]
-      : ['yr', 'receiver_id', 'absorbed_id', 'mass_ME', 'ice_ME'],
-    frame: cfg.direct
-      ? 'host-relative XYZ, receiver 0 is host'
-      : 'fixed annuli, no phase, receiver 0 is host',
-    target,
+    initialSource: parent?.source ?? parent?.initialSource,
   };
   result = { ...base, history: [] };
+  $('compute').hidden = true;
   $('progress').value = 0;
   $('status').textContent = 'Starting…';
   lock(true);
@@ -330,12 +316,14 @@ function run() {
 }
 function clear() {
   result = checkpoint = null;
+  $('compute').hidden = true;
   for (const id of ['summary', 'context', 'ledger']) $(id).replaceChildren();
   $('chartTitle').textContent = 'Growth across the disk';
   finish('Ready');
   compare();
   plot();
 }
+$('solver').onchange = options;
 $('method').onchange = () => {
   showError();
   clear();
@@ -353,6 +341,36 @@ $('reset').onclick = () => {
   showError();
   clear();
 };
+function loadState(data, status) {
+  data.snapshot = data.history.at(-1);
+  result = data;
+  resume(data);
+  finish(status);
+  render();
+}
+
+async function loadScenario() {
+  showError();
+  lock(true);
+  $('pause').hidden = true;
+  $('status').textContent = 'Loading disk…';
+  try {
+    const response = await fetch('./scenario-i.json');
+    if (!response.ok) throw Error('Unable to load the saved Scenario I disk.');
+    const data = verifyCheckpoint(await response.json());
+    if (
+      data.history.at(-1).years !== reference[0].years ||
+      data.settings.solver !== 'hybrid' ||
+      data.settings.seed !== 2005
+    )
+      throw Error('Unexpected Scenario I checkpoint.');
+    loadState(data, 'Scenario I loaded');
+  } catch (e) {
+    finish('Load failed');
+    showError(e);
+  }
+}
+$('scenario').onclick = loadScenario;
 $('load').onclick = () => $('file').click();
 $('file').onchange = async () => {
   try {
@@ -360,11 +378,7 @@ $('file').onchange = async () => {
     if (!file) return;
     if (file.size > 12 * 1024 ** 2) throw Error('Select a disk checkpoint under 12 MiB.');
     const data = verifyCheckpoint(JSON.parse(await file.text()));
-    data.snapshot = data.history.at(-1);
-    result = data;
-    resume(data);
-    finish('Checkpoint loaded');
-    render();
+    loadState(data, 'Checkpoint loaded');
     showError(
       data.revision === revision
         ? ''
@@ -385,6 +399,7 @@ $('saveResults').onclick = () => {
       'seed',
       'drag',
       'mergers',
+      'solver',
       'max_days',
       'interval_yr',
       'years',
@@ -407,6 +422,7 @@ $('saveResults').onclick = () => {
       c.seed,
       c.drag,
       c.direct ? c.accrete : 'packet capture',
+      c.direct ? (c.solver ?? 'shared') : '',
       c.direct ? c.days : '',
       c.direct ? '' : c.interval,
       s.years,
@@ -449,4 +465,5 @@ $('saveEvents').onclick = () => {
 new ResizeObserver(plot).observe($('plot'));
 options();
 compare();
-run();
+if (new URLSearchParams(location.search).get('scenario') === 'I') loadScenario();
+else run();

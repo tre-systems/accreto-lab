@@ -374,6 +374,8 @@ def check(driver, url, directory, gpu, long_run):
             "return document.documentElement.scrollWidth<=document.documentElement.clientWidth"
         )
     choose("method", "direct")
+    assert element("solver").get_property("value") == "hybrid"
+    choose("search", "gpu")
     change("target", 0.05)
     click("run")
     wait.until(lambda _: element("status").text == "Complete")
@@ -383,10 +385,35 @@ def check(driver, url, directory, gpu, long_run):
     cp = collect("saveState", "disk-checkpoint.json")
     state = json.loads(cp.read_text())
     assert len(state["rows"]) == 48030 and state["snapshot"]["years"] == 0.05
+    assert state["settings"]["solver"] == "hybrid"
+    print("Encounter backend", state["search"], flush=True)
+    if gpu:
+        assert state["search"]["backend"] == "WebGPU"
+        assert state["search"]["gpuSteps"] == 3
+    click("reset")
+    choose("search", "cpu")
+    change("target", 0.05)
+    click("run")
+    wait.until(lambda _: element("status").text == "Complete")
+    cpu = json.loads(collect("saveState", "disk-checkpoint.json").read_text())
+    assert cpu["search"]["backend"] == "CPU"
+    assert cpu["rows"] == state["rows"] and cpu["events"] == state["events"]
+    click("reset")
+    choose("solver", "shared")
+    assert not element("search").is_displayed()
+    change("target", 0.01)
+    click("run")
+    wait.until(lambda _: element("status").text == "Complete")
+    assert "Shared adaptive" in element("compute").text
+    cp = directory / "hybrid.json"
+    cp.write_text(json.dumps(state))
     click("reset")
     element("file").send_keys(str(cp))
     wait.until(lambda _: element("status").text == "Checkpoint loaded")
     assert not element("drag").is_enabled()
+    assert not element("solver").is_enabled()
+    assert element("solver").get_property("value") == "hybrid"
+    choose("search", "auto")
     change("target", 5)
     click("run")
     wait.until(lambda _: "Running" in element("status").text)
@@ -404,6 +431,41 @@ def check(driver, url, directory, gpu, long_run):
     assert element("status").text == "Ready"
     print(
         "Table 2, signed differences, event ledger, direct integration, checkpoint, pause and invalid data passed."
+    )
+    click("scenario")
+    wait.until(lambda _: element("status").text == "Scenario I loaded")
+    assert "100,000 orbital yr" in element("context").text
+    assert "Native Rust" in element("compute").text
+    assert not element("warning").is_displayed()
+    with collect("saveResults", "table2.csv").open() as source:
+        samples = list(csv.DictReader(source))
+    final = samples[-1]
+    assert (
+        len(samples) == 1001 and final["years"] == "100000" and final["scenario"] == "I"
+    )
+    assert not any(r["scenario"] for r in samples[:-1])
+    for key, ref in zip(
+        (
+            "solid_ME",
+            "largest_ME",
+            "protoplanets",
+            "super_planetesimals",
+            "protoplanet_mass_fraction",
+        ),
+        (24.4, 0.22, 56, 3863, 0.20),
+    ):
+        assert abs(float(final[key]) - ref - float(final["delta_" + key])) < 1e-10
+    scenario = json.loads(collect("saveState", "disk-checkpoint.json").read_text())
+    assert len(scenario["rows"]) // 10 + len(scenario["events"]) // 8 == 4803
+    assert scenario["settings"]["solver"] == "hybrid"
+    assert abs(scenario["snapshot"]["balance"]) < 1e-9
+    assert scenario["snapshot"]["years"] == 100000
+    change("target", 100000.01)
+    click("run")
+    wait.until(lambda _: element("status").text == "Complete")
+    assert "100,000.01 orbital yr" in element("context").text
+    print(
+        "Scenario I, signed CSV differences, population and native-to-browser continuation passed."
     )
     assert not errors, errors
     print(

@@ -23,6 +23,49 @@ export const units = [
   'protoplanet_mass_fraction',
 ];
 export const schema = 'accreto-lab/solids-v1';
+export function metadata(cfg, revision, target) {
+  return {
+    schema,
+    settings: cfg,
+    revision,
+    model: cfg.direct
+      ? 'Fogg & Nelson (2005) pre-giant, Kepler split, ' + cfg.solver
+      : 'Thommes et al. (2003) statistical approximation, fixed cores',
+    countBasis: 'Table 1 zones, 4728 super-planetesimals, printed total 4278',
+    columns: cfg.direct
+      ? [
+          'id',
+          'originClass',
+          'mass_ME',
+          'ice_ME',
+          'x_AU',
+          'y_AU',
+          'z_AU',
+          'vx_AU_yr',
+          'vy_AU_yr',
+          'vz_AU_yr',
+        ]
+      : ['id', 'originClass', 'mass_ME', 'ice_ME', 'a_AU'],
+    classes: ['rocky protoplanet', 'rocky packet', 'icy protoplanet', 'icy packet'],
+    eventColumns: cfg.direct
+      ? [
+          'yr',
+          'receiver_id',
+          'absorbed_id',
+          'mass_ME',
+          'remnant_ME',
+          'ice_ME',
+          'distance_AU',
+          'speed_AU_yr',
+        ]
+      : ['yr', 'receiver_id', 'absorbed_id', 'mass_ME', 'ice_ME'],
+    frame: cfg.direct
+      ? 'host-relative XYZ, receiver 0 is host'
+      : 'fixed annuli, no phase, receiver 0 is host',
+    target,
+  };
+}
+
 // Eccentricity vector, including any hyperbolic orbits in the mass census.
 function eccentricitySquared(rows, i, star) {
   const x = rows[i + 4],
@@ -95,6 +138,8 @@ export function verifyCheckpoint(data) {
   if (
     data.schema !== schema ||
     settings?.direct !== true ||
+    (settings.solver !== undefined && !['hybrid', 'shared'].includes(settings.solver)) ||
+    (settings.search !== undefined && !['auto', 'cpu', 'gpu'].includes(settings.search)) ||
     typeof revision !== 'string' ||
     !/^(local|[a-f0-9]{40}(-dirty)?)$/.test(revision) ||
     !Number.isFinite(data.carry) ||

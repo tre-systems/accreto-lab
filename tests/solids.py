@@ -7,6 +7,7 @@
 import json
 import math
 import subprocess
+import sys
 import rebound
 
 ME = 3.0034896e-6
@@ -17,13 +18,13 @@ def rows(data):
     return [data[i : i + 10] for i in range(0, len(data), 10)]
 
 
-def model(initial, drag):
+def model(initial, drag, gain):
     sim = rebound.Simulation()
     sim.G = 4 * math.pi**2
     sim.integrator = "ias15"
     sim.ri_ias15.epsilon = 1e-11
     sim.dt = 1e-4
-    sim.add(m=1)
+    sim.add(m=1 + gain * ME)
     for _, _, mass, _, x, y, z, u, v, w in initial:
         sim.add(m=mass * ME, x=x, y=y, z=z, vx=u, vy=v, vz=w)
     sim.N_active = 1 + sum(r[1] in (0, 2) for r in initial)
@@ -80,9 +81,9 @@ def radius(p):
 def compare(case):
     name = case["name"]
     initial = rows(case["start"])
-    sim, callback = model(initial, case["drag"])
+    sim, callback = model(initial, case["drag"], case["star"])
     epochs = None
-    if name in ("capture", "coalescence", "sink"):
+    if name in ("capture", "coalescence", "sink", "bound impact"):
         i, j = (0, 1) if name == "sink" else (1, 2)
         surface = 0.1 if i == 0 else sum(map(radius, initial))
 
@@ -155,19 +156,46 @@ def compare(case):
                 position = max(position, math.dist(row[4:7], p.xyz))
                 velocity = max(velocity, math.dist(row[7:], p.vxyz))
         errors.append([position, velocity, timing])
+    return errors
+
+
+def check(case, method, errors):
+    name = case["name"]
     print(
         name,
+        method,
         "max |dr| AU, |dv| AU/yr, |dt| yr by step:",
         [" ".join(f"{x:.3g}" for x in row) for row in errors],
         flush=True,
     )
-    return errors
-
-
-cases = json.loads(subprocess.check_output(["node", "tests/solids.mjs"]))
-for case in cases:
-    errors = compare(case)
     fine = errors[-1]
+    if name in ("satellite", "bound impact"):
+        if name == "satellite":
+            assert case["series"][0]["accepted"] == 1
+            assert errors[0][0] < 1.2e-8 and fine[0] < 8e-10 and fine[1] < 1e-5
+        else:
+            assert errors[0][2] < 1e-7 and fine[2] < 6e-9
+            assert fine[0] < 1e-12 and fine[1] < 1e-10
+        return
+    if name == "evolved":
+        assert fine[0] < errors[0][0] and fine[1] < errors[0][1]
+        return
+    if name in ("outer step", "32 days", "one year"):
+        assert len(case["start"]) == 48030
+        if name == "one year":
+            assert fine[0] < errors[0][0] and fine[1] < errors[0][1]
+            if method == "advance_hybrid":
+                assert errors[0][0] < 1.5e-4 and errors[0][1] < 2.5e-3
+                assert fine[0] < 1e-5 and fine[1] < 1.5e-4
+        else:
+            assert errors[0][0] < 2e-6 and errors[0][1] < 4e-5
+            assert fine[0] < 4e-8 and fine[1] < 1e-6
+            assert all(a[0] > b[0] for a, b in zip(errors, errors[1:]))
+        return
+    if name == "flyby":
+        assert errors[0][0] < 1e-9 and errors[0][1] < 6e-7
+        assert fine[0] < 2e-11 and fine[1] < 1e-8
+        return
     assert fine[0] < 1e-8 and fine[1] < 1e-7 and fine[2] < 5e-9
     if case["name"] in ("mixed", "no drag", "rocks and ice"):
         for coarse, refined in zip(errors, errors[1:]):
@@ -177,3 +205,15 @@ for case in cases:
         assert errors[0][0] < 5e-8 and fine[0] < errors[0][0] / 2
     else:
         assert fine[2] < errors[0][2] / 3
+
+
+args = ["node", "tests/solids.mjs"]
+if "--checkpoint" in sys.argv:
+    args.extend(["--checkpoint", sys.argv[sys.argv.index("--checkpoint") + 1]])
+elif "--long" in sys.argv:
+    args.append("--long")
+for case in json.loads(subprocess.check_output(args)):
+    errors = compare(case)
+    steps = case["steps"]
+    for i in range(0, len(errors), steps):
+        check(case, case["series"][i]["method"], errors[i : i + steps])

@@ -20,3 +20,10 @@ lto = "thin"
 
 [package.metadata.wasm-pack.profile.release]
 wasm-opt = false
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+rayon = "1.12"
+
+[dev-dependencies.serde_json]
+version = "1"
+features = ["float_roundtrip"]

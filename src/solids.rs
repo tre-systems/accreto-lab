@@ -4,6 +4,7 @@ use super::{G, disk::initial_disk};
 use glam::DVec3;
 use std::f64::consts::PI;
 use wasm_bindgen::prelude::*;
+mod hybrid;
 
 pub(crate) const EARTH: f64 = 3.0034896e-6;
 const MASS_G: f64 = 5.9722e27;
@@ -261,6 +262,7 @@ pub struct Solids {
     a: Vec<DVec3>,
     trial: Vec<Solid>,
     next_a: Vec<DVec3>,
+    forces_cached: bool,
 }
 
 #[wasm_bindgen]
@@ -308,6 +310,7 @@ impl Solids {
             steps: 0,
             events: Vec::new(),
             next_a: a.clone(),
+            forces_cached: false,
             a,
         };
         s.resolve_overlaps();
@@ -342,6 +345,7 @@ impl Solids {
         if !(self.time..=3e6).contains(&target) || !(0.125..=8.).contains(&days) || limit == 0 {
             return Err("Check the target epoch and step (0.125 to 8 days).".into());
         }
+        self.forces_cached = false;
         let cap = days / 365.25;
         let refine = (days / 8.).sqrt();
         for _ in 0..limit {

@@ -1,4 +1,5 @@
 import init, { Growth, Solids, disk_state } from './lab.js';
+import { encounterSearch } from './encounters.js';
 import { metrics, reference } from './study.js';
 
 let stop = false;
@@ -21,6 +22,10 @@ self.onmessage = async ({ data }) => {
     if (checkpoint) solver.restore_clock(checkpoint.carry);
     const events = checkpoint?.events ?? [],
       history = checkpoint?.history ?? [];
+    const search =
+      settings.solver === 'hybrid' && direct
+        ? await encounterSearch(solver, target, days, settings.search ?? 'auto')
+        : null;
     const start = performance.now(),
       epoch = t;
     let refresh = start;
@@ -34,6 +39,7 @@ self.onmessage = async ({ data }) => {
       }
       postMessage({
         snapshot,
+        search: search?.report,
         carry: direct ? solver.clock_error() : 0,
         steps,
         done,
@@ -51,7 +57,8 @@ self.onmessage = async ({ data }) => {
       .concat(target);
     for (const goal of goals) {
       while (t < goal && !stop) {
-        if (direct) t = solver.advance(goal, days, 8);
+        if (search) t = await search.advance(goal);
+        else if (direct) t = solver.advance(goal, days, 8);
         else {
           t = Math.min(t + 100 * interval, goal);
           solver.advance(t, interval);
@@ -60,7 +67,7 @@ self.onmessage = async ({ data }) => {
           publish(false);
           refresh = performance.now();
         }
-        await yieldToBrowser();
+        if (search?.report.backend !== 'WebGPU') await yieldToBrowser();
       }
       if (stop || t >= target) break;
       publish(false);

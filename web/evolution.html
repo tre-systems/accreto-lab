@@ -53,6 +53,19 @@
                 </select>
               </div>
               <div id="direct" hidden>
+                <label for="solver">Time stepping</label>
+                <select id="solver">
+                  <option value="hybrid">Hybrid · local encounters</option>
+                  <option value="shared">Shared · adaptive reference</option>
+                </select>
+                <div id="screening">
+                  <label for="search">Encounter search</label>
+                  <select id="search">
+                    <option value="auto">Auto · measure locally</option>
+                    <option value="cpu">CPU</option>
+                    <option value="gpu">WebGPU · integer masks</option>
+                  </select>
+                </div>
                 <label for="target">End epoch (yr from disk start)</label>
                 <input
                   id="target"
@@ -85,6 +98,7 @@
               <button id="run" class="primary">Run comparison</button>
             </fieldset>
             <button id="pause" type="button" hidden>Pause and keep state</button>
+            <button id="scenario" type="button">View Scenario I · 100,000 yr</button>
             <button id="load" type="button">Open direct checkpoint</button>
             <input id="file" type="file" accept=".json,application/json" hidden />
             <button id="reset" type="button" hidden>Return to initial disk</button>
@@ -110,6 +124,7 @@
               <span>● Rocky origin</span><span>● Icy origin</span><span>○ Initial mass</span>
             </div>
             <p id="ledger"></p>
+            <p id="compute" hidden></p>
             <div class="actions">
               <button id="saveResults" disabled>Comparison · CSV</button>
               <button id="saveState" disabled>Results · JSON</button>
@@ -171,7 +186,14 @@
           AU. There is no outer removal rule.
         </p>
         <p>
-          The step shrinks for encounters. This solver differs from Mercury 6. Repeat with a smaller cap
+          Hybrid uses smaller steps within encounter groups. Shared reduces the step for the whole
+          disk. Both retain every required gravitational pair. WebGPU checks integer bounding boxes
+          for possible packet encounters. Rust resolves the candidates in double precision.
+          Auto times the search on runs of at least 32 steps and uses the CPU for short runs or if
+          WebGPU fails its checks. A checkpoint preserves the solver. Search hardware can change.
+        </p>
+        <p>
+          Both solvers differ from Mercury 6. Repeat with a smaller cap
           and multiple seeds. Short REBOUND comparisons test the force and contact implementations.
           Long-term scattering statistics remain unverified.
         </p>
