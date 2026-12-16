@@ -58,7 +58,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             events.extend(s.drain());
             let rows = s.rows();
             let (mut total, mut largest, mut embryos, mut cores) = (0., 0_f64, 0., 0);
-            for p in rows.chunks_exact(10) {
+            for p in rows.as_chunks::<10>().0 {
                 total += p[2];
                 if (p[1] as u8).is_multiple_of(2) {
                     cores += 1;
