@@ -168,6 +168,8 @@ test('full disk conserves barycentric energy and angular momentum with drag and 
   for (const days of [8, 4, 2, 1]) {
     const d = new Solids(disk_state(2005), 0, 0, false, false);
     const [e, a, b, c] = invariants(d.rows());
+    for (const [i, expected] of [e, a, b, c].entries())
+      assert.ok(Math.abs(d.orbital_budget()[i] * Earth - expected) < 1e-16);
     let E = 0,
       L = 0;
     for (let j = 1; j <= 10; j++) {
@@ -180,5 +182,45 @@ test('full disk conserves barycentric energy and angular momentum with drag and 
     assert.ok(Math.max(E, L) < Math.min(5e-10, previous / 2));
     previous = Math.max(E, L);
     d.free();
+  }
+});
+
+test('a pericentre between safe endpoints still triggers the first stellar crossing', () => {
+  const r = 0.265,
+    m = 0.0025;
+  const mu = 4 * Math.PI ** 2 * (1 + m * 3.0034896e-6);
+  for (const a of [0.3, 0.4, 0.52]) {
+    for (const q of [0.08, 0.099, 0.1001]) {
+      const e = 1 - q / a;
+      const timeFromPeri = (radius) => {
+        const angle = Math.acos((1 - radius / a) / e);
+        return (angle - e * Math.sin(angle)) * Math.sqrt(a ** 3 / mu);
+      };
+      const vy = Math.sqrt(mu * a * (1 - e * e)) / r;
+      const vx = -Math.sqrt(mu * (2 / r - 1 / a) - vy ** 2);
+      const row = [1, 1, m, 0, r, 0, 0, vx, vy, 0];
+      assert.ok(timeFromPeri(r) < 8 / 365.25);
+      for (const method of ['advance', 'advance_hybrid']) {
+        const d = new Solids(row, 0, 0, false, true);
+        const initial = d.orbital_budget();
+        d.track_transfers();
+        d[method](8 / 365.25, 8, 2000);
+        const events = d.drain();
+        if (q < 0.1) {
+          const expected = timeFromPeri(r) - timeFromPeri(0.1);
+          assert.ok(expected + 2 * timeFromPeri(0.1) < 8 / 365.25);
+          assert.equal(events.length, 8);
+          assert.ok(Math.abs(events[0] - expected) < 1e-9);
+          assert.ok(Math.abs(events[6] - 0.1) < 1e-11);
+          assert.equal(d.gain(), m);
+          assert.deepEqual([...d.orbital_budget()], [0, 0, 0, 0]);
+          assert.ok(d.transfer_budget().every((x, i) => Math.abs(x + initial[i]) < 1e-10));
+        } else {
+          assert.equal(events.length, 0);
+          assert.equal(d.gain(), 0);
+        }
+        d.free();
+      }
+    }
   }
 });

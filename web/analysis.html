@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Disk analysis · Accreto Lab</title>
+    <link rel="icon" href="./logo.svg" />
+    <link rel="stylesheet" href="./style.css" />
+    <link rel="stylesheet" href="./analysis.css" />
+    <script type="module" src="./analysis.js"></script>
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="./"
+        ><img src="./logo.svg" width="37" height="37" alt="" />Accreto <span>Lab</span></a
+      >
+      <a href="./evolution.html">← Disk evolution</a>
+    </header>
+    <main>
+      <div class="bar">
+        <div>
+          <h1>Disk analysis</h1>
+          <span id="sourceTag">Fogg–Nelson · 2005</span>
+        </div>
+        <div>
+          <button id="open">Open checkpoint</button
+          ><input id="local" type="file" accept=".json,.gz" hidden />
+        </div>
+      </div>
+      <nav aria-label="Disk analysis">
+        <button data-view="ensemble">Ensemble</button>
+        <button data-view="growth">Growth &amp; ancestry</button>
+        <button data-view="profiles">Disk profiles</button>
+        <button data-view="budget">Budgets</button>
+        <button data-view="drift">Drift checks</button>
+      </nav>
+      <p id="notice" role="alert" hidden></p>
+      <div id="picker" hidden>
+        <label
+          >Inspect disk
+          <select id="disk"></select
+        ></label>
+        <span id="settings"></span>
+        <button id="json">Checkpoint · JSON</button>
+        <button id="continue">Continue in simulator →</button>
+      </div>
+      <p id="loading" role="status">Loading study…</p>
+      <article hidden>
+        <section class="intro">
+          <div>
+            <h2 id="question"></h2>
+            <p id="context"></p>
+          </div>
+          <label
+            ><span id="choice"></span
+            ><select id="measure"></select
+          ></label>
+        </section>
+        <div id="numbers"></div>
+        <section class="panel chart">
+          <div class="between">
+            <h2 id="figureTitle"></h2>
+            <div class="buttons">
+              <button id="vector">Figure · SVG</button><button id="download">Data · CSV</button>
+            </div>
+          </div>
+          <div id="timeline" hidden>
+            <label for="epoch">Profile epoch</label
+            ><input id="epoch" type="range" min="0" step="1" /><output id="time" for="epoch"></output>
+          </div>
+          <div id="figure"></div>
+          <p id="caption"></p>
+        </section>
+        <div id="details"></div>
+      </article>
+      <footer>
+        <span id="build"></span>
+        <a
+          href="https://github.com/tre-systems/accreto-lab/blob/main/docs/ensemble.md"
+          target="_blank"
+          rel="noopener"
+          >Methods &amp; reproduction ↗</a
+        >
+        <a href="https://arxiv.org/pdf/astro-ph/0507180#page=6" target="_blank" rel="noopener"
+          >Fogg &amp; Nelson · Table 2 ↗</a
+        >
+      </footer>
+    </main>
+  </body>
+</html>

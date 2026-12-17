@@ -194,3 +194,17 @@ p {
     aspect-ratio: 1.6;
   }
 }
+
+.destinations {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  justify-content: flex-end;
+  font-size: 13px;
+}
+@media (max-width: 450px) {
+  .destinations {
+    font-size: 11px;
+    gap: 2px;
+  }
+}

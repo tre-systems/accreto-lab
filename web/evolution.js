@@ -51,6 +51,7 @@ function lock(running) {
   $('controls').disabled = $('scenario').disabled = $('load').disabled = running;
   $('pause').hidden = !running || !result?.settings.direct;
   $('pause').disabled = false;
+  $('analyze').hidden = running || !result?.settings.direct;
   $('run').hidden = $('reset').hidden = running;
   $('progress').hidden = !running;
   for (const id of ['saveResults', 'saveState', 'saveEvents']) $(id).disabled = running || !result;
@@ -239,6 +240,7 @@ function render() {
   if (result.source?.runtime === 'native Rust f64')
     $('compute').textContent =
       'Native Rust · f64 · hybrid · CPU encounter search. Continuing uses browser WebAssembly. Trajectories can diverge between builds.';
+  $('analyze').hidden = !!worker || !direct;
   $('saveState').textContent = direct ? 'Checkpoint · JSON' : 'Results · JSON';
   $('saveEvents').disabled = !!worker || !events.length;
 }
@@ -371,6 +373,14 @@ async function loadScenario() {
   }
 }
 $('scenario').onclick = loadScenario;
+$('analyze').onclick = () => {
+  try {
+    sessionStorage.setItem('disk-transfer', JSON.stringify(result));
+    location.href = './analysis.html?view=growth&run=current';
+  } catch {
+    showError('Save a JSON checkpoint and open it in Disk analysis. Browser storage is full.');
+  }
+};
 $('load').onclick = () => $('file').click();
 $('file').onchange = async () => {
   try {
@@ -466,4 +476,13 @@ new ResizeObserver(plot).observe($('plot'));
 options();
 compare();
 if (new URLSearchParams(location.search).get('scenario') === 'I') loadScenario();
-else run();
+else if (new URLSearchParams(location.search).get('run') === 'current') {
+  try {
+    loadState(
+      verifyCheckpoint(JSON.parse(sessionStorage.getItem('disk-transfer'))),
+      'Checkpoint loaded',
+    );
+  } catch {
+    showError('Open a saved disk checkpoint to continue.');
+  }
+} else run();

@@ -1,3 +1,4 @@
+import { validProfile, profile, isCore } from './analysis-data.js';
 // Published comparison targets. The evolution kernels have no access to these values.
 export const reference = [
   [100000, 'I', 24.4, 0.22, 56, 3863, 0.2],
@@ -177,6 +178,64 @@ export function verifyCheckpoint(data) {
     last = r.years;
   }
   const end = history.at(-1);
+  if (data.initialRows !== undefined) {
+    const initial = data.initialRows;
+    if (!Array.isArray(initial) || initial.length !== 48030 || !initial.every(Number.isFinite))
+      invalid();
+    const ids = new Set();
+    for (let i = 0; i < initial.length; i += 10) {
+      const id = initial[i];
+      if (!Number.isSafeInteger(id) || id < 1 || id > 4803 || ids.has(id)) invalid();
+      ids.add(id);
+      const cls = id <= 66 ? 0 : id <= 3402 ? 1 : id <= 3411 ? 2 : 3;
+      if (
+        initial[i + 1] !== cls ||
+        initial[i + 2] !== [0.025, 0.0025, 0.1, 0.01][cls] ||
+        initial[i + 3] !== (cls > 1 ? initial[i + 2] : 0)
+      )
+        invalid();
+    }
+  }
+  if (data.profiles !== undefined) {
+    if (
+      !Array.isArray(data.profiles) ||
+      data.profiles.length === 0 ||
+      data.profiles.some(
+        (p, i) => !validProfile(p) || p.years < 0 || (i && p.years <= data.profiles[i - 1].years),
+      ) ||
+      data.profiles.at(-1).years !== end.years ||
+      Math.abs(data.profiles.at(-1).star - end.star) > 1e-9
+    )
+      invalid();
+    let i = 0,
+      cores = 75,
+      packets = 4728,
+      gain = 0;
+    for (const sample of data.profiles) {
+      while (i < events.length && events[i] <= sample.years) {
+        if (events[i + 1] === 0) gain += events[i + 3];
+        if (isCore(events[i + 2])) cores--;
+        else packets--;
+        i += 8;
+      }
+      const total = (layer) => layer.reduce((s, x) => s + x, 0);
+      if (
+        Math.abs(gain - sample.star) > 1e-9 ||
+        [sample.inclination, sample.eccentricity].some(
+          (dist) => total(dist[0]) !== cores || total(dist[1]) !== packets,
+        )
+      )
+        invalid();
+    }
+    const final = data.profiles.at(-1);
+    const check = profile(rows, end.years, end.star, final.budget, final.jumps);
+    const finalMass = final.radial.flat();
+    if (
+      ['minQ', 'minR'].some((key) => Math.abs(check[key] - final[key]) > 1e-9) ||
+      check.radial.flat().some((x, i) => Math.abs(x - finalMass[i]) > 1e-9)
+    )
+      invalid();
+  }
   if (Math.abs(data.carry) > end.years * Number.EPSILON) invalid();
   const budget = metrics(rows, true, end.years, end.star);
   if (

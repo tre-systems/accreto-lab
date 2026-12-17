@@ -14,7 +14,9 @@
       <a class="brand" href="./"
         ><img src="./logo.svg" width="37" height="37" alt="" />Accreto <span>Lab</span></a
       >
-      <a href="./">← Orbital dynamics</a>
+      <div class="destinations">
+        <a href="./analysis.html">Disk analysis ↗</a> <a href="./">← Orbital dynamics</a>
+      </div>
     </header>
     <main>
       <div class="bar">
@@ -126,6 +128,7 @@
             <p id="ledger"></p>
             <p id="compute" hidden></p>
             <div class="actions">
+              <button id="analyze" type="button" hidden>Analyse this disk →</button>
               <button id="saveResults" disabled>Comparison · CSV</button>
               <button id="saveState" disabled>Results · JSON</button>
               <button id="saveEvents" disabled>Transfers · CSV</button>

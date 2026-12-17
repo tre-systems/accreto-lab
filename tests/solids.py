@@ -4,7 +4,9 @@
 # ///
 """Independent IAS15 force, contact root, remnant and host-recoil checks."""
 
+import csv
 import json
+from pathlib import Path
 import math
 import subprocess
 import sys
@@ -78,6 +80,49 @@ def radius(p):
     return (3 * p[2] * 5.9722e27 / (4 * math.pi * density)) ** (1 / 3) / AU
 
 
+def pair_errors(sim, case, initial):
+    # Test relative motion separately from the larger barycentric orbit.
+    offset = sys.argv.index("--pair") + 1
+    ids = [int(k) for k in sys.argv[offset : offset + 2]]
+    i, j = [[row[0] for row in initial].index(k) for k in ids]
+    assert i != j
+    ref = sim.particles[i + 1] - sim.particles[j + 1]
+    report = csv.writer(sys.stdout, lineterminator="\n")
+    report.writerow(
+        [
+            "id_a",
+            "id_b",
+            "duration_yr",
+            "cap_days",
+            "relative_position_error_AU",
+            "relative_velocity_error_AU_yr",
+            "relative_position_error_over_separation",
+            "relative_velocity_error_over_speed",
+        ]
+    )
+    errors = []
+    for trial in case["series"]:
+        state = rows(trial["rows"])
+        first, second = state[i], state[j]
+        assert [first[0], second[0]] == ids and not trial["events"]
+        rel = [a - b for a, b in zip(first[4:], second[4:], strict=True)]
+        dr = math.dist(rel[:3], ref.xyz)
+        dv = math.dist(rel[3:], ref.vxyz)
+        errors.append((dr, dv))
+        report.writerow(
+            [
+                *ids,
+                case["years"],
+                trial["step"],
+                dr,
+                dv,
+                dr / math.hypot(*ref.xyz),
+                dv / math.hypot(*ref.vxyz),
+            ]
+        )
+    assert all(a < b for a, b in zip(errors[-1], errors[0]))
+
+
 def compare(case):
     name = case["name"]
     initial = rows(case["start"])
@@ -135,6 +180,8 @@ def compare(case):
             )
     if name != "sink":
         sim.integrate(case["years"])
+    if "--pair" in sys.argv:
+        pair_errors(sim, case, initial)
     errors = []
     for actual in case["series"]:
         position = velocity = timing = 0.0
@@ -166,6 +213,9 @@ def check(case, method, errors):
         method,
         "max |dr| AU, |dv| AU/yr, |dt| yr by step:",
         [" ".join(f"{x:.3g}" for x in row) for row in errors],
+        file=sys.stderr
+        if "--ensemble" in sys.argv or "--pair" in sys.argv
+        else sys.stdout,
         flush=True,
     )
     fine = errors[-1]
@@ -207,13 +257,48 @@ def check(case, method, errors):
         assert fine[2] < errors[0][2] / 3
 
 
-args = ["node", "tests/solids.mjs"]
-if "--checkpoint" in sys.argv:
-    args.extend(["--checkpoint", sys.argv[sys.argv.index("--checkpoint") + 1]])
-elif "--long" in sys.argv:
-    args.append("--long")
-for case in json.loads(subprocess.check_output(args)):
-    errors = compare(case)
-    steps = case["steps"]
-    for i in range(0, len(errors), steps):
-        check(case, case["series"][i]["method"], errors[i : i + steps])
+def measure(args):
+    for case in json.loads(
+        subprocess.check_output(["node", "tests/solids.mjs", *args])
+    ):
+        errors = compare(case)
+        steps = case["steps"]
+        for i in range(0, len(errors), steps):
+            check(case, case["series"][i]["method"], errors[i : i + steps])
+        yield case, errors
+
+
+if "--ensemble" in sys.argv:
+    root = Path(sys.argv[sys.argv.index("--ensemble") + 1])
+    report = csv.writer(sys.stdout, lineterminator="\n")
+    report.writerow(
+        [
+            "seed",
+            "run_cap_days",
+            "restart_yr",
+            "duration_yr",
+            "test_cap_days",
+            "bodies",
+            "max_position_AU",
+            "max_velocity_AU_yr",
+        ]
+    )
+    for record in json.loads((root / "index.json").read_text())["runs"]:
+        path = root / (record["id"] + ".json.gz")
+        for case, errors in measure(["--checkpoint", str(path)]):
+            for trial, (dr, dv, _) in zip(case["series"], errors, strict=True):
+                report.writerow(
+                    [
+                        record["seed"],
+                        record["days"],
+                        record["years"],
+                        case["years"],
+                        trial["step"],
+                        len(case["start"]) // 10,
+                        dr,
+                        dv,
+                    ]
+                )
+        sys.stdout.flush()
+else:
+    list(measure(sys.argv[1:]))

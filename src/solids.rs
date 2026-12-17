@@ -84,6 +84,18 @@ impl Solid {
             self.v.z,
         ]
     }
+    // An eccentric orbit can cross the sink twice in one outer drift
+    // even when it starts beyond 0.25 AU at a modest speed. Test the
+    // radial kinetic energy at a guard radius using angular momentum
+    // and vis-viva. The guard selects substeps, never a removal.
+    fn needs_substeps(&self, r: f64, mu: f64) -> bool {
+        let v2 = self.v.length_squared();
+        let guard = 1.2 * SINK;
+        r < 0.25
+            || v2 * r > 1.5 * mu
+            || self.r.cross(self.v).length_squared()
+                <= guard * guard * (v2 + 2. * mu * (1. / guard - 1. / r))
+    }
     fn drag(&mut self, mu: f64, dt: f64) {
         if !self.tracer() {
             return;
@@ -179,8 +191,8 @@ fn accelerations(b: &[Solid], n: usize, a: &mut [DVec3], cap: f64, refine: f64, 
         let r2 = p.r.length_squared();
         let r = r2.sqrt();
         host += p.r * (G * EARTH * p.m / (r * r2));
-        if r < 0.25 || p.v.length_squared() * r > 1.5 * mu {
-            step2 = step2.min((0.15 * refine).powi(2) * r2 / p.v.length_squared());
+        if p.needs_substeps(r, mu) {
+            step2 = step2.min((0.15 * refine).powi(2) * r2 / p.v.length_squared().max(mu / r));
         }
     }
     for i in 0..n {
@@ -263,6 +275,7 @@ pub struct Solids {
     trial: Vec<Solid>,
     next_a: Vec<DVec3>,
     forces_cached: bool,
+    jumps: Option<[f64; 4]>,
 }
 
 #[wasm_bindgen]
@@ -311,6 +324,7 @@ impl Solids {
             events: Vec::new(),
             next_a: a.clone(),
             forces_cached: false,
+            jumps: None,
             a,
         };
         s.resolve_overlaps();
@@ -340,6 +354,18 @@ impl Solids {
     }
     pub fn drain(&mut self) -> Vec<f64> {
         std::mem::take(&mut self.events)
+    }
+    /// Internal translational energy and barycentric orbital angular
+    /// momentum in Earth masses, AU and years. Excludes packet-packet
+    /// potentials and the binding energy and spin within each solid.
+    pub fn orbital_budget(&self) -> Vec<f64> {
+        self.totals().to_vec()
+    }
+    pub fn track_transfers(&mut self) {
+        self.jumps.get_or_insert([0.; 4]);
+    }
+    pub fn transfer_budget(&self) -> Vec<f64> {
+        self.jumps.unwrap_or_default().to_vec()
     }
     pub fn advance(&mut self, target: f64, days: f64, limit: u32) -> Result<f64, String> {
         if !(self.time..=3e6).contains(&target) || !(0.125..=8.).contains(&days) || limit == 0 {
@@ -464,7 +490,31 @@ impl Solids {
             self.merge(pair);
         }
     }
+    fn totals(&self) -> [f64; 4] {
+        let star = 1. / EARTH + self.gain;
+        let mut mass = star;
+        let mut mr = DVec3::ZERO;
+        let mut momentum = DVec3::ZERO;
+        let mut angular = DVec3::ZERO;
+        let mut energy = 0.;
+        for (i, p) in self.b.iter().enumerate() {
+            mass += p.m;
+            mr += p.m * p.r;
+            momentum += p.m * p.v;
+            angular += p.m * p.r.cross(p.v);
+            energy += p.m * (0.5 * p.v.length_squared() - G * EARTH * star / p.r.length());
+            if i < self.n {
+                for q in &self.b[i + 1..] {
+                    energy -= G * EARTH * p.m * q.m / p.r.distance(q.r);
+                }
+            }
+        }
+        angular -= mr.cross(momentum) / mass;
+        energy -= 0.5 * momentum.length_squared() / mass;
+        [energy, angular.x, angular.y, angular.z]
+    }
     fn merge(&mut self, Pair(i, j): Pair) {
+        let before = self.jumps.map(|_| self.totals());
         let p = self.b[i];
         let q = self.b[j];
         // Log epoch, surviving ID (0 = host), absorbed ID, transferred mass,
@@ -514,5 +564,59 @@ impl Solids {
         }
         self.a.pop();
         self.next_a.pop();
+        if let Some(start) = before {
+            let end = self.totals();
+            if let Some(total) = &mut self.jumps {
+                for k in 0..4 {
+                    total[k] += end[k] - start[k];
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod drag_tests {
+    use super::*;
+
+    #[test]
+    fn frozen_drag_matches_area_over_mass_at_altitude() {
+        let year = 365.25 * 86400.;
+        for (class, density, packet) in [(1, 3., 0.0025), (3, 2., 0.01)] {
+            for a in [0.4_f64, 1., 3.] {
+                for height in [0_f64, 1., 2.] {
+                    let h = 0.045 * a.powf(1.25);
+                    let rho = 3.
+                        * 2e-9
+                        * (160. / 240.)
+                        * (7. / 10.)
+                        * a.powf(-2.75)
+                        * (-height * height).exp();
+                    let velocity = (G / a).sqrt();
+                    let gas = (1. - 2. * 0.0019 * a.sqrt()).sqrt() * velocity;
+                    let initial = DVec3::new(0.2, velocity, -0.05);
+                    let relative = initial - DVec3::Y * gas;
+                    let physical_mass = 4. / 3. * PI * 1e18 * density;
+                    let rate =
+                        0.5 * PI * 1e12 * rho * relative.length() * AU_CM / year / physical_mass;
+                    let dt = 1. / 365.25;
+                    let w = rate * dt * year;
+                    let delta = relative * (-w / (1. + w));
+                    for m in [packet, packet / 10.] {
+                        let mut p = Solid {
+                            id: 1,
+                            class,
+                            m,
+                            ice: 0.,
+                            size: PL,
+                            r: DVec3::new(a, 0., height * h),
+                            v: initial,
+                        };
+                        p.drag(G, dt);
+                        assert!((p.v - initial).distance(delta) < 2e-15 + 1e-12 * delta.length());
+                    }
+                }
+            }
+        }
     }
 }

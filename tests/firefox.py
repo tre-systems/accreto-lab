@@ -467,6 +467,125 @@ def check(driver, url, directory, gpu, long_run):
     print(
         "Scenario I, signed CSV differences, population and native-to-browser continuation passed."
     )
+
+    def chart(name, title):
+        driver.find_element(By.CSS_SELECTOR, f'[data-view="{name}"]').click()
+        wait.until(
+            lambda _: (
+                element("notice").is_displayed()
+                or (
+                    element("figureTitle").is_displayed()
+                    and title in element("figureTitle").text
+                )
+            )
+        )
+        assert not element("notice").is_displayed(), element("notice").text
+        assert driver.find_element(By.CSS_SELECTOR, "#figure svg").is_displayed()
+
+    assert len(state["initialRows"]) == 48030
+    assert state["profiles"][-1]["years"] == 0.05
+    assert saved["profiles"][-1]["years"] == saved["snapshot"]["years"]
+    click("analyze")
+    wait.until(lambda _: "mass history" in element("figureTitle").text)
+    assert "100,000.01 yr" in element("settings").text
+    chart("profiles", "Surface density")
+    assert element("time").text == "100,000.01 yr"
+    element("epoch").send_keys(Keys.HOME)
+    assert element("time").text == "0 yr"
+    legacy = directory / "legacy.json"
+    legacy.write_text(
+        json.dumps(
+            {k: v for k, v in scenario.items() if k not in ("profiles", "initialRows")}
+        )
+    )
+    element("local").send_keys(str(legacy))
+    wait.until(lambda _: "mass history" in element("figureTitle").text)
+    chart("profiles", "Surface density")
+    assert not element("timeline").is_displayed()
+    assert "Only the final state" in element("context").text
+    chart("ensemble", "by initial seed")
+    assert "10 independent seeds" in element("context").text
+    assert "24.4" in element("numbers").text
+    assert_widths()
+    choose("measure", "cores")
+    assert "Protoplanets" in element("figureTitle").text
+    with collect("download", "runs.csv").open() as source:
+        runs = list(csv.DictReader(source))
+    assert len(runs) == 18 and [r["cap_days"] for r in runs].count("2") == 3
+    with collect("stats", "statistics.csv").open() as source:
+        stats = list(csv.DictReader(source))
+    assert (
+        len(stats) == 25
+        and sum(s["statistic"] == "fine_minus_coarse" for s in stats) == 10
+    )
+    svg = collect("vector", "ensemble-cores.svg").read_text()
+    assert (
+        "Protoplanets by initial seed" in svg
+        and "NaN" not in svg
+        and "Infinity" not in svg
+    )
+    driver.find_element(By.CSS_SELECTOR, "#details td button").click()
+    wait.until(lambda _: "mass history" in element("figureTitle").text)
+    assert element("disk").get_property("value") == "2005-8"
+    choose("disk", "2006-2")
+    wait.until(lambda _: "run=2006-2" in driver.current_url)
+    assert_widths()
+    record = collect("json", "2006-2d-100000yr.json")
+    checkpoint = json.loads(record.read_text())
+    assert len(checkpoint["profiles"]) == 101
+    assert len(checkpoint["initialRows"]) == 48030
+    body = element("measure").get_property("value")
+    with collect("download", f"2006-2d-100000yr-body-{body}.csv").open() as source:
+        transfers = list(csv.DictReader(source))
+    assert transfers and all(float(t["yr"]) <= 100000 for t in transfers)
+    chart("profiles", "Surface density")
+    assert_widths()
+    element("epoch").send_keys(Keys.HOME)
+    assert element("time").text == "0 yr"
+    choose("measure", "eccentricity")
+    choose("measure", "inclination")
+    with collect("download", "2006-2d-100000yr-inclination.csv").open() as source:
+        hist = list(csv.DictReader(source))
+    assert len(hist) == 101 * 2 * 31 and sum(int(x["count"]) for x in hist[:62]) == 4803
+    chart("budget", "Energy")
+    for v in ["1", "2", "3", "mass", "sink"]:
+        choose("measure", v)
+    assert "Closest sampled approach" in element("figureTitle").text
+    with collect("download", "2006-2d-100000yr-budgets.csv").open() as source:
+        budgets = list(csv.DictReader(source))
+    assert len(budgets) == 101 and abs(float(budgets[-1]["residual_ME"])) < 1e-8
+    chart("drift", "Semimajor axis")
+    assert "227,337" in element("details").text
+    choose("measure", "4")
+    assert "Outside model" in element("numbers").text
+    with collect("download", "drift.csv").open() as source:
+        measured = list(csv.DictReader(source))
+    assert len(measured) == 120
+    choose("measure", "inner")
+    assert "packet #2726" in element("figureTitle").text
+    with collect("download", "inner-orbit.csv").open() as file:
+        trace = list(csv.DictReader(file))
+    assert len(trace) == 101 and float(trace[-1]["r_AU"]) < 0.17
+    element("local").send_keys(str(bad))
+    wait.until(lambda _: element("notice").is_displayed())
+    element("local").send_keys(str(record))
+    wait.until(lambda _: "run=current" in driver.current_url)
+    assert "2006" in element("settings").text
+    click("continue")
+    wait.until(lambda _: element("status").text == "Checkpoint loaded")
+    assert "Seed 2006" in element("context").text
+    assert "2 d cap" in element("context").text
+    change("target", 100000.005)
+    click("run")
+    wait.until(lambda _: element("status").text == "Complete")
+    resumed = json.loads(collect("saveState", "disk-checkpoint.json").read_text())
+    assert resumed["profiles"][:101] == checkpoint["profiles"]
+    assert resumed["initialRows"] == checkpoint["initialRows"]
+    assert resumed["profiles"][-1]["years"] == 100000.005
+    print(
+        "Ensemble, SVG, ancestry, profiles, budgets, drift, local files and round-trip continuation passed."
+    )
+
     assert not errors, errors
     print(
         "Playback, editing, comparison, exports, restart provenance and viewport checks passed."
@@ -493,7 +612,8 @@ if __name__ == "__main__":
         options.set_preference("browser.download.folderList", 2)
         options.set_preference("browser.download.dir", downloads)
         options.set_preference(
-            "browser.helperApps.neverAsk.saveToDisk", "application/json,text/csv"
+            "browser.helperApps.neverAsk.saveToDisk",
+            "application/json,text/csv,image/svg+xml",
         )
         with webdriver.Firefox(options=options) as firefox:
             check(firefox, args.url, Path(downloads), args.gpu, args.long)

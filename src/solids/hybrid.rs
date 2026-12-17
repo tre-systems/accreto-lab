@@ -210,9 +210,7 @@ fn groups(b: &[Solid], n: usize, h: f64, mu: f64, masks: &[u32]) -> Option<Vec<G
     }
     for (i, p) in b.iter().enumerate() {
         let r = root(&mut parent, i);
-        let r2 = p.r.length_squared();
-        if map[r] == usize::MAX && (r2 < 0.25 * 0.25 || p.v.length_squared() * r2.sqrt() > 1.5 * mu)
-        {
+        if map[r] == usize::MAX && p.needs_substeps(p.r.length(), mu) {
             map[r] = result.len();
             result.push(Group::default());
         }
@@ -267,10 +265,18 @@ impl Group {
             for &i in &self.members {
                 let p = b[i];
                 let r = p.r.length();
-                if r < 0.25 || p.v.length_squared() * r > 1.5 * mu {
-                    dt2 = dt2.min((0.12 * refine * r).powi(2) / p.v.length_squared());
-                    if r < 1.15 * SINK && p.r.dot(p.v) < 0. {
-                        return Ok(false);
+                if p.needs_substeps(r, mu) {
+                    dt2 = dt2.min((0.12 * refine * r).powi(2) / p.v.length_squared().max(mu / r));
+                    // The drift displacement cannot reach the surface
+                    // outside this guard under the local speed cap.
+                    if r < 1.2 * SINK && p.r.dot(p.v) < 0. {
+                        let angular = p.r.cross(p.v).length_squared();
+                        if angular
+                            <= SINK * SINK * (p.v.length_squared() + 2. * mu * (1. / SINK - 1. / r))
+                                + 1e-10
+                        {
+                            return Ok(false);
+                        }
                     }
                 }
             }

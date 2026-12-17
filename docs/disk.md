@@ -1,6 +1,6 @@
 # Pre-migration disk evolution
 
-[Open the disk workspace](https://accreto-lab.tre.systems/evolution.html) · [Table 2 in Fogg & Nelson (2005)](https://arxiv.org/pdf/astro-ph/0507180#page=6) · [Ensemble CSV](table2.csv)
+[Open the disk workspace](https://accreto-lab.tre.systems/evolution.html) · [Table 2 in Fogg & Nelson (2005)](https://arxiv.org/pdf/astro-ph/0507180#page=6) · [Statistical CSV](table2.csv) · [Direct ensemble and drift controls](ensemble.md)
 
 The target is the state of the solids immediately **before** giant insertion. Lab uses the [zone masses and counts](research.md#unevolved-solids) from Table 1. The zone counts give 4,728 super-planetesimals despite a printed total of 4,278. Each realization starts with 24.81 M⊕ and 75 protoplanets orbiting 1 M☉. Ages count forward from this draw, with no offset for the nominal age of the nebula. No published outcome enters either evolution kernel.
 
@@ -20,7 +20,7 @@ This is a direct integration of all 4,803 initial solids with seed 2005. The nat
 
 **The surviving counts and mass fraction are close. The mass loss and largest body differ substantially.** There are 19 protoplanet mergers and 877 packet captures. No mass enters the stellar sink. All survivors are bound at the endpoint, with the smallest osculating semi-major axis at 0.278 AU. The solid-plus-star mass residual is 1.13 × 10⁻¹² M⊕. The largest body has about 82% more mass than the paper's largest protoplanet. Agreement in the total fraction can therefore conceal a different distribution of mass among bodies.
 
-This comparison uses one independently drawn disk. The published phases are unknown, the integrators differ and the [step refinements](#sensitivity-to-step-size) only reach one tenth of the target age. The calculation does not isolate a cause for either discrepancy. A claim about population agreement requires independent realizations and longer convergence studies.
+This comparison uses one independently drawn disk. The published phases are unknown and the integrators differ. The [direct ensemble](ensemble.md) measures the spread across ten seeds and the effects of reducing the step cap over the full 100,000 years. The [drift controls](ensemble.md#stellar-accretion-and-drift) test how quickly isolated material can reach the star.
 
 ## Statistical comparison across all five ages
 
@@ -56,7 +56,7 @@ The static gas normalization uses f_neb = 3, f_gas = 160 and Σ₁ = 7 g cm⁻²
 
 ### Shared adaptive stepping
 
-The split step applies a half drag update, a half gravitational perturbation kick, a Kepler drift about the star, a half kick at the new positions and a half drag update. Each drag substep solves the frozen-position quadratic law analytically. Universal variables handle the Kepler drift. The shared adaptive cap is at most eight days (365.25 days per model year). The solver limits the step to 0.2 of the pair crossing and dynamical times, tightening to 0.035 inside the Hill sphere for separations below 0.1 AU. An additional cap applies near the host and at high speeds. Reducing the day cap also tightens the encounter limits in proportion to its square root. This variable-step splitting differs from Mercury 6. It has no claim of long-term symplectic accuracy.
+The split step applies a half drag update, a half gravitational perturbation kick, a Kepler drift about the star, a half kick at the new positions and a half drag update. Each drag substep solves the frozen-position quadratic law analytically. Universal variables handle the Kepler drift. The shared adaptive cap is at most eight days (365.25 days per model year). The solver limits the step to 0.2 of the pair crossing and dynamical times, tightening to 0.035 inside the Hill sphere for separations below 0.1 AU. An additional cap applies near the host, at high speeds and for orbits whose energy and angular momentum allow passage through 0.12 AU. This guard limits the step even when both ends of a proposed drift lie outside the 0.1 AU sink. Reducing the day cap also tightens the encounter limits in proportion to its square root. This variable-step splitting differs from Mercury 6. It has no claim of long-term symplectic accuracy.
 
 At potential contact Lab checks radial turning points and bisects partial steps to locate the first inward crossing. Very shallow grazes and multiple extrema within a step can be missed. Collisions conserve mass and linear momentum and combine material volumes. The remnant retains the first protoplanet ID. No fragmentation, spin tracking or mutual packet collisions occur. The host absorbs material at 0.1 AU and the remaining coordinates shift with the host. There is no outer removal criterion. The mass budget counts all surviving bodies, including any unbound ones. The plot shows bound orbits. Gas drag and mergers both change mechanical energy.
 
@@ -86,7 +86,7 @@ RAYON_NUM_THREADS=8 cargo run --locked --release --example scenario -- target/sc
 node scripts/scenario.mjs target/scenario-I/disk.json target/scenario-I.json
 ```
 
-The runner replaces `disk.json` atomically at 100 yr boundaries and the endpoint. Repeating the command resumes the latest saved state. The progress columns are year, accepted steps, solid mass, largest mass, protoplanets, packets, protoplanet fraction and wall seconds for this invocation. The converter checks all sampled censuses against the transfer ledger, prints measured values and signed differences at matching Table 2 ages, and writes a browser checkpoint. Native histories store RMS eccentricities for the terminal state. The browser can continue this state. Transcendental functions and rounding can differ between native and WebAssembly builds, so the same seed need not yield the same sequence of mergers.
+The runner replaces `disk.json` atomically at 100 yr boundaries and the endpoint. Repeating the command resumes the latest saved state. The progress columns are year, accepted steps, solid mass, largest mass, protoplanets, packets, protoplanet fraction and wall seconds for this invocation. The converter checks all sampled censuses against the transfer ledger, prints measured values and signed differences at matching Table 2 ages, and writes a browser checkpoint. A standalone conversion stores RMS eccentricities at the terminal state. The [ensemble](ensemble.md) also records them at each 1,000 yr profile. The browser can continue this state. Transcendental functions and rounding can differ between native and WebAssembly builds, so the same seed need not yield the same sequence of mergers.
 
 The 38,900 yr restart is a check on deterministic reductions and handoff. On Apple silicon with Rust 1.96.0, independent five- and eight-thread runs yield byte-identical native files with SHA-256 `db103d64d75b70cc1d8940737440002c82c76b59569ce8cc501a355a82ba370b`. This is a reproducibility check on one platform. It does not constrain long-term trajectory error.
 
@@ -141,7 +141,7 @@ All three native calculations start from seed 2005 with drag, mergers and 100 yr
 | 4 days | 0.13 | 68 | 4,545 | 0.123337 |
 | 2 days | 0.13 | 69 | 4,563 | 0.122733 |
 
-The mass fraction spans 0.00081. The number of surviving packets changes non-monotonically, and the largest body is 0.02 M⊕ smaller in the eight-day run. None of these figures provides an uncertainty estimate at 100,000 yr. The longer comparison uses one realization and one step cap. To repeat the refinements use the native command with arguments `target/four-day 10000 2005 4` and `target/two-day 10000 2005 2`.
+The mass fraction spans 0.00081. The number of surviving packets changes non-monotonically, and the largest body is 0.02 M⊕ smaller in the eight-day run. None of these figures provides an uncertainty estimate at 100,000 yr. The [100,000 yr ensemble](ensemble.md) evaluates step sensitivity at the comparison epoch. To repeat the refinements use the native command with arguments `target/four-day 10000 2005 4` and `target/two-day 10000 2005 2`.
 
 ## Statistical calculation
 

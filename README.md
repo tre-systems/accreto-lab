@@ -1,6 +1,6 @@
 # Accreto Lab
 
-[Open Accreto Lab](https://accreto-lab.tre.systems) · [Disk evolution](https://accreto-lab.tre.systems/evolution.html) · [Research review](docs/research.md) · [Validation](#validation)
+[Open Accreto Lab](https://accreto-lab.tre.systems) · [Disk evolution](https://accreto-lab.tre.systems/evolution.html) · [Disk analysis](https://accreto-lab.tre.systems/analysis) · [Research review](docs/research.md) · [Validation](#validation)
 
 Accreto Lab runs reproducible experiments in planetary dynamics. A researcher can change a system, integrate it twice, inspect the differences and export the results entirely in a browser. The application keeps files and calculations on the device. It needs no account or installation.
 
@@ -13,6 +13,8 @@ Accreto Lab runs reproducible experiments in planetary dynamics. A researcher ca
 Select **Direct N-body** to integrate the 4,803 solids with mutual forces, excluding interactions between super-planetesimals. Start with one year. Save a **Checkpoint** after pausing or reaching the target. The end epoch is absolute and **Continue integration** resumes the same disk. The first Table 2 epoch is 100,000 orbital years. Browser calculations stop when the page closes. The app leaves unreached epochs blank. [Inspect the saved Scenario I disk](https://accreto-lab.tre.systems/evolution?scenario=I) to examine the native calculation and its transfer ledger.
 
 At 100,000 yr the [direct comparison](docs/disk.md#scenario-i-at-100000-years) gives 56 protoplanets, 3,851 packets and a protoplanet fraction of 0.19871. The largest body reaches 0.40 M⊕ against 0.22 M⊕ in the paper. No material reaches the stellar sink in this realization. The measured disk retains 24.81 M⊕ against 24.4 M⊕ in Table 2.
+
+[Disk analysis](https://accreto-lab.tre.systems/analysis) compares ten independently drawn disks and eight matched refinements at 100,000 yr. All 18 runs retain 24.81 M⊕. At eight days the largest protoplanet ranges from 0.180 to 0.465 M⊕. Inspect a run to trace merger trees, radial transport, orbital excitation and the mass, energy and angular momentum budgets. [Drift checks](https://accreto-lab.tre.systems/analysis?view=drift) compare a single packet with circular torque predictions and REBOUND IAS15. See the [study design, interpretation and reproduction commands](docs/ensemble.md).
 
 **Hybrid** evaluates every required pair in double precision and takes smaller steps within encounter groups. **Shared** uses one adaptive step across the disk. **Auto** measures the cost of screening encounters, including WebGPU readback, on longer calculations. WebGPU handles integer bounding boxes only. Rust resolves encounters and integrates trajectories in f64. The [direct checks](docs/disk.md#direct-checks) include REBOUND, step refinement, conservation and browser comparisons. The [native runner](docs/disk.md#native-runs) uses the same Rust equations, parallel force evaluation and automatic restarts from disk.
 

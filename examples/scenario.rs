@@ -1,5 +1,5 @@
 //! Resumable, native full-disk integration. Usage: cargo run --release
-//! --example scenario -- DIRECTORY [target_years] [seed] [days]
+//! --example scenario -- DIRECTORY [target_years] [seed] [days] [--profiles]
 use accreto_lab::solids::{Solids, disk_state};
 use serde_json::{Value, json};
 use std::{env, error::Error, fs, path::PathBuf, time::Instant};
@@ -9,6 +9,14 @@ fn main() -> Result<(), Box<dyn Error>> {
     let target: u32 = args.next().unwrap_or("100000".into()).parse()?;
     let seed: u32 = args.next().unwrap_or("2005".into()).parse()?;
     let days: f64 = args.next().unwrap_or("8".into()).parse()?;
+    let profiles = match args.next().as_deref() {
+        None => false,
+        Some("--profiles") => true,
+        _ => return Err("Unknown option".into()),
+    };
+    if profiles {
+        fs::create_dir_all(dir.join("profiles"))?;
+    }
     if args.next().is_some() || !(1..=3_000_000).contains(&target) {
         return Err("Check arguments".into());
     }
@@ -16,10 +24,17 @@ fn main() -> Result<(), Box<dyn Error>> {
     let file = dir.join("disk.json");
     let settings =
         json!({"seed":seed,"days":days,"drag":true,"accrete":true,"direct":true,"solver":"hybrid"});
+    let mut prior = [0.; 4];
     let (mut s, mut events, mut history, offset) = if file.try_exists()? {
         let data: Value = serde_json::from_slice(&fs::read(&file)?)?;
         if data["settings"] != settings || data["format"] != "accreto-lab/native-v1" {
             return Err("Incompatible checkpoint".into());
+        }
+        if data.get("jumps").is_some() != profiles {
+            return Err("Restart must retain the profile setting".into());
+        }
+        if profiles {
+            prior = serde_json::from_value(data["jumps"].clone())?;
         }
         let rows: Vec<f64> = serde_json::from_value(data["rows"].clone())?;
         let epoch = data["years"].as_f64().ok_or("Missing epoch")?;
@@ -48,6 +63,9 @@ fn main() -> Result<(), Box<dyn Error>> {
             0,
         )
     };
+    if profiles {
+        s.track_transfers();
+    }
     let now = Instant::now();
     loop {
         if history.is_empty() || s.time() < target as f64 {
@@ -78,7 +96,20 @@ fn main() -> Result<(), Box<dyn Error>> {
             let packets = rows.len() / 10 - cores;
             let fraction = embryos / total;
             history.push(json!({"years":years,"solid":total,"largest":largest,"cores":cores,"packets":packets,"fraction":fraction,"star":star,"balance":total+star-24.81}));
-            let data = json!({"format":"accreto-lab/native-v1","settings":settings,"years":years,"carry":s.clock_error(),"steps":steps,"star":star,"rows":rows,"events":events,"history":history});
+            let mut data = json!({"format":"accreto-lab/native-v1","settings":settings,"years":years,"carry":s.clock_error(),"steps":steps,"star":star,"rows":rows,"events":events,"history":history});
+            if profiles {
+                let mut jumps = s.transfer_budget();
+                for (v, prefix) in jumps.iter_mut().zip(prior) {
+                    *v += prefix;
+                }
+                data["jumps"] = json!(jumps);
+                if (years as u32).is_multiple_of(1000) || years == target as f64 {
+                    let point = json!({"years":years,"star":star,"rows":rows,"budget":s.orbital_budget(),"jumps":jumps});
+                    let tmp = dir.join("profile.tmp");
+                    fs::write(&tmp, serde_json::to_vec(&point)?)?;
+                    fs::rename(tmp, dir.join("profiles").join(format!("{years:.0}.json")))?;
+                }
+            }
             let tmp = dir.join("disk.tmp");
             fs::write(&tmp, serde_json::to_vec(&data)?)?;
             fs::rename(tmp, &file)?;

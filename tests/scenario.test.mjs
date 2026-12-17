@@ -28,6 +28,7 @@ test('native run agrees with browser dynamics and exports a resumable checkpoint
           String(years),
           String(seed),
           '8',
+          '--profiles',
         ],
         { stdio: 'pipe' },
       );
@@ -55,6 +56,10 @@ test('native run agrees with browser dynamics and exports a resumable checkpoint
     resumed.restore_clock(data.carry);
     resumed.advance_hybrid(2, 8, 100);
     close(resumed, next.rows);
+    const state = JSON.parse(readFileSync(join(dir, 'profiles/2.json')));
+    assert.deepEqual(state.rows, next.rows);
+    assert.deepEqual(state.jumps, next.jumps);
+    assert.ok(state.budget.every((x, i) => Math.abs(x - resumed.orbital_budget()[i]) < 1e-7));
     assert.equal(next.steps, data.steps + resumed.steps());
     resumed.free();
     const invalid = structuredClone(data);

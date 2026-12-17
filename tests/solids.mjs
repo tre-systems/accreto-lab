@@ -1,4 +1,5 @@
 import './runs.mjs';
+import { gunzipSync } from 'node:zlib';
 import { readFileSync } from 'node:fs';
 import { verifyCheckpoint } from '../dist/study.js';
 import { disk_state, Solids } from '../dist/lab.js';
@@ -35,12 +36,13 @@ function run(name, rows, years, days = [8, 4, 2], drag = true, hybridOnly = fals
 if (process.argv[2] === '--checkpoint') {
   // The gas law is stationary. Restart the elapsed-time clock at zero in
   // both models, retaining the measured mass gain of the central star.
-  const state = verifyCheckpoint(JSON.parse(readFileSync(process.argv[3])));
+  const bytes = readFileSync(process.argv[3]);
+  const state = verifyCheckpoint(JSON.parse(bytes[0] === 31 ? gunzipSync(bytes) : bytes));
   run(
     'evolved',
     state.rows,
     8 / 365.25,
-    [8, 4, 2, 1, 0.5],
+    process.argv.includes('--pair') ? [8, 4, 2, 1, 0.5, 0.25, 0.125] : [8, 4, 2, 1, 0.5],
     state.settings.drag,
     true,
     state.history.at(-1).star,
