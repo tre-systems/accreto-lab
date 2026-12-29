@@ -10,7 +10,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 glam = "0.33"
-wasm-bindgen = "=0.2.122"
+wasm-bindgen = "=0.2.130"
 
 [dev-dependencies]
 naga = { version = "29", features = ["wgsl-in"] }
